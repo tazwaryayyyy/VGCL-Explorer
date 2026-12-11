@@ -1,0 +1,103 @@
+{
+  "schemaVersion": "vgcl.budget.v1",
+  "datasetId": "reference-pre-finetuning-audit",
+  "description": "Illustrative pre-finetuning resource audit comparing Failure-Targeted and Uniform Control curriculum construction over 120 generation attempts. Post-training token and GPU measurements are unrecorded and left null rather than estimated.",
+  "isSyntheticReference": true,
+  "missingPolicy": "Missing measurements are preserved as null and displayed as 'Not recorded'—never silently replaced with estimates.",
+  "records": [
+    {
+      "condition": "failure_targeted",
+      "label": "Failure-Targeted Curriculum",
+      "provenanceTag": "Synthetic Policy Reference (Pre-Training Audit)",
+      "generationAttempts": {
+        "value": 120,
+        "unit": "attempts",
+        "recordedAt": "Stage 1 · Generation",
+        "measurementNote": "Fixed comparison budget of 120 candidate generation attempts."
+      },
+      "primaryApprovals": {
+        "value": 58,
+        "unit": "approvals",
+        "recordedAt": "Stage 5 · Eligibility",
+        "measurementNote": "48.3% primary approval yield after verification, probing, and attribution."
+      },
+      "apiCalls": {
+        "value": 314,
+        "unit": "calls",
+        "recordedAt": "Stages 1, 3, 4",
+        "measurementNote": "Includes candidate synthesis, base-model probing on verified items, and trace attribution."
+      },
+      "verificationCostUsd": {
+        "value": 0.42,
+        "unit": "USD",
+        "recordedAt": "Stage 2 · Sandbox",
+        "measurementNote": "Sandboxed test-runner execution cost across 120 generated candidates."
+      },
+      "probingCostUsd": {
+        "value": 2.18,
+        "unit": "USD",
+        "recordedAt": "Stage 3 · Probing",
+        "measurementNote": "Base-model inference cost on candidates passing Stage 2 verification."
+      },
+      "trainingTokens": {
+        "value": null,
+        "unit": "tokens",
+        "recordedAt": null,
+        "measurementNote": "Fine-tuning run has not been executed in this reference snapshot."
+      },
+      "computeGpuHours": {
+        "value": null,
+        "unit": "GPU-hrs",
+        "recordedAt": null,
+        "measurementNote": "Hardware training telemetry awaits completed fine-tuning experiment."
+      }
+    },
+    {
+      "condition": "uniform_control",
+      "label": "Uniform Control Curriculum",
+      "provenanceTag": "Synthetic Policy Reference (Pre-Training Audit)",
+      "generationAttempts": {
+        "value": 120,
+        "unit": "attempts",
+        "recordedAt": "Stage 1 · Generation",
+        "measurementNote": "Matched budget of 120 candidate generation attempts via A–F round-robin."
+      },
+      "primaryApprovals": {
+        "value": 44,
+        "unit": "approvals",
+        "recordedAt": "Stage 5 · Eligibility",
+        "measurementNote": "36.7% primary approval yield; higher base-model pass rate on Type E reduces probe failures."
+      },
+      "apiCalls": {
+        "value": 296,
+        "unit": "calls",
+        "recordedAt": "Stages 1, 3, 4",
+        "measurementNote": "Lower probe/attribution volume due to fewer verification & failure hits."
+      },
+      "verificationCostUsd": {
+        "value": 0.41,
+        "unit": "USD",
+        "recordedAt": "Stage 2 · Sandbox",
+        "measurementNote": "Sandboxed test-runner execution cost across 120 generated candidates."
+      },
+      "probingCostUsd": {
+        "value": 1.94,
+        "unit": "USD",
+        "recordedAt": "Stage 3 · Probing",
+        "measurementNote": "Base-model inference cost on candidates passing Stage 2 verification."
+      },
+      "trainingTokens": {
+        "value": null,
+        "unit": "tokens",
+        "recordedAt": null,
+        "measurementNote": "Fine-tuning run has not been executed in this reference snapshot."
+      },
+      "computeGpuHours": {
+        "value": null,
+        "unit": "GPU-hrs",
+        "recordedAt": null,
+        "measurementNote": "Hardware training telemetry awaits completed fine-tuning experiment."
+      }
+    }
+  ]
+}

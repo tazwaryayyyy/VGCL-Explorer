@@ -1,0 +1,5 @@
+{
+  "name": "VGCL Explorer",
+  "description": "Interactive companion to VGCL Pipeline for exploring its verification workflow, curriculum-selection policies, resource budgets, and hypothetical capability-transfer scenarios.",
+  "requestFramePermissions": []
+}
