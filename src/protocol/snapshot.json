@@ -1,0 +1,15 @@
+{
+  "schemaVersion": "vgcl.protocol.snapshot.v2",
+  "upstreamRepository": "tazwaryayyyy/VGCL_Pipeline",
+  "upstreamCommit": "00dd40b61f3265b089b2c54f8f82cf578dbbfaec",
+  "explorerBaselineCommit": "fea3722e81598e7ee6eccbe615d4223f1d15b8be",
+  "freezeDoc": "docs/EXPERIMENT_FREEZE.md",
+  "reproducibilityDoc": "docs/REPRODUCIBILITY.md",
+  "scientificBoundaries": [
+    "The eight failure clusters (FC_01_MICRO_CORRECTNESS through FC_08_UNKNOWN) are operational execution categories derived from observable verifier and probe behaviour, not mechanistic explanations of internal model reasoning.",
+    "Requesting a failure-targeted candidate for a target cluster does not guarantee that the generated task triggers that failure mode; target attribution requires empirical probe execution evidence.",
+    "Uniform control cycles round-robin across the shared Type A–F subtype domain indexed by accepted count; it does not uniformly sample the eight failure clusters.",
+    "Scenario Explorer outputs depend strictly on user-editable equations and assumption matrices; they are illustrative only and do not predict VGCL fine-tuning performance.",
+    "Pre-registered fine-tuning and treatment-vs-control evaluation remain unexecuted until validated upstream empirical exports are produced; schema validity alone never authenticates provenance."
+  ]
+}

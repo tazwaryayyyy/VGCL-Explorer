@@ -1,170 +1,337 @@
 export type SubtypeId = 'A' | 'B' | 'C' | 'D' | 'E' | 'F';
 
-export type ClusterId = 'C1' | 'C2' | 'C3' | 'C4' | 'C5' | 'C6' | 'C7' | 'C8';
+export type ClusterId =
+  | 'FC_01_MICRO_CORRECTNESS'
+  | 'FC_02_SCALE_DIVERGENCE'
+  | 'FC_03_TERMINATION'
+  | 'FC_04_BOUNDS_VIOLATION'
+  | 'FC_05_RESOURCE_FAILURE'
+  | 'FC_06_FORMAT_CONTRACT'
+  | 'FC_07_STATE_INCONSISTENCY'
+  | 'FC_08_UNKNOWN';
 
-export type PipelineStageId =
-  | 'generation'
-  | 'verification'
-  | 'probing'
-  | 'attribution'
-  | 'eligibility';
+export type ProvenanceStatus =
+  | 'Implemented'
+  | 'Pre-registered'
+  | 'Measured'
+  | 'Illustrative'
+  | 'Not recorded'
+  | 'Unspecified';
 
-export type CurriculumPolicy = 'failure_targeted' | 'uniform_control';
-
-export interface SubtypeSpec {
-  id: SubtypeId;
-  label: string;
-  domainSummary: string;
-  compatibleClusters: ClusterId[];
-  baselineApprovalRate: number;
-  baseProbeFailRate: number;
+export interface SourceReference {
+  repository: string;
+  commit: string;
+  file: string;
+  symbol?: string;
 }
 
 export interface ClusterSpec {
   id: ClusterId;
+  shortCode: string;
   name: string;
   observableSymptom: string;
-  group: 'structural' | 'semantic' | 'execution' | 'boundary';
+  compatibleSubtypes: SubtypeId[];
+  provenanceStatus: ProvenanceStatus;
+  source: SourceReference;
 }
 
-export interface StageTraceExample {
-  candidateId: string;
-  subtype: SubtypeId;
-  outcome: 'accepted' | 'rejected';
-  summary: string;
-  evidence: string;
+export interface SubtypeSpec {
+  id: SubtypeId;
+  name: string;
+  domainSummary: string;
+  compatibleClusters: ClusterId[];
+  provenanceStatus: ProvenanceStatus;
+  source: SourceReference;
 }
 
-export interface PipelineStageSpec {
-  id: PipelineStageId;
-  order: number;
+export type ExecutionZoneId =
+  | 'local_gen_verify'
+  | 'remote_probing'
+  | 'local_ingestion'
+  | 'training_eval';
+
+export interface PipelineParameter {
+  name: string;
+  value: string;
+  provenanceStatus: ProvenanceStatus;
+  source: SourceReference;
+}
+
+export interface PipelineStepSpec {
+  id: string;
+  zone: ExecutionZoneId;
+  orderInZone: number;
   title: string;
-  shortLabel: string;
+  executionContext: 'Local Sandbox' | 'Remote Inference' | 'Local Ledger' | 'Pre-registered Compute';
   purpose: string;
-  implementationRules: string[];
+  rules: string[];
   acceptanceConditions: string[];
   rejectionConditions: string[];
-  inputs: string[];
-  outputs: string[];
-  examples: StageTraceExample[];
+  infrastructureFailureHandling: string;
+  fallbackHandling: string;
+  parameters: PipelineParameter[];
+  provenanceStatus: ProvenanceStatus;
+  source: SourceReference;
 }
 
-export interface ProtocolSpecification {
+export interface ExecutionZoneSpec {
+  id: ExecutionZoneId;
+  title: string;
+  subtitle: string;
+  executionEnvironment: string;
+  provenanceStatus: ProvenanceStatus;
+}
+
+export interface ProtocolSnapshot {
   schemaVersion: string;
-  sourceRepository: string;
-  freezeNote: string;
-  subtypes: SubtypeSpec[];
-  clusters: ClusterSpec[];
-  stages: PipelineStageSpec[];
+  upstreamRepository: string;
+  upstreamCommit: string;
+  explorerBaselineCommit: string;
+  freezeDoc: string;
+  reproducibilityDoc: string;
   scientificBoundaries: string[];
 }
 
-export interface ReplayStep {
-  step: number;
+export type CurriculumPolicy = 'failure_targeted' | 'uniform_control';
+
+export type ReplayBudgetMode = 'candidate_attempts' | 'primary_approvals';
+
+export interface SubtypeLedgerStats {
+  attempts: number;
+  accepted: number;
+  rejected: number;
+  fallbackAccepted: number;
+}
+
+export type LedgerState = Record<SubtypeId, SubtypeLedgerStats>;
+
+export type CandidateAttemptOutcome =
+  | 'primary_approved'
+  | 'auxiliary_fallback'
+  | 'rejected_verification'
+  | 'rejected_probe_passed'
+  | 'rejected_dedup'
+  | 'infra_failure';
+
+export interface TargetedSelectionTrace {
+  targetCluster: ClusterId;
+  compatibleSubtypes: SubtypeId[];
+  minAcceptedCountOverall: number;
+  leastAcceptedStratum: SubtypeId[];
+  stratumIntersection: SubtypeId[];
+  usedFullCompatibleFallback: boolean;
+  eligiblePool: SubtypeId[];
+  neverAttemptedEligible: SubtypeId[];
+  prioritizedNeverAttempted: boolean;
+  weightsBySubtype: Partial<Record<SubtypeId, number>>;
+  approvalRatesBySubtype: Partial<Record<SubtypeId, number>>;
+  selectedSubtype: SubtypeId;
+  randomDraw: number | null;
+}
+
+export interface UniformSelectionTrace {
+  acceptedCountBefore: number;
+  roundRobinIndex: number;
+  selectedSubtype: SubtypeId;
+}
+
+export interface ReplayStepRecord {
+  stepIndex: number;
   policy: CurriculumPolicy;
   candidateId: string;
   selectedSubtype: SubtypeId;
-  requestedCluster: ClusterId | null;
-  selectionRationale: string;
-  verified: boolean;
-  baseModelFailedProbe: boolean;
-  attributedCluster: ClusterId | null;
-  primaryEligible: boolean;
-  rejectionStage: PipelineStageId | null;
-  rejectionReason: string | null;
+  targetCluster: ClusterId | null;
+  outcome: CandidateAttemptOutcome;
+  observedCluster: ClusterId | null;
+  advancesAcceptedCounter: boolean;
+  selectionDetail: TargetedSelectionTrace | UniformSelectionTrace;
+  ledgerAfter: LedgerState;
   cumulativeAttempts: number;
-  cumulativeApprovals: number;
-  subtypeCounts: Record<SubtypeId, number>;
-  clusterAcceptedCounts: Record<ClusterId, number>;
-  clusterAttemptCounts: Record<ClusterId, number>;
+  cumulativePrimaryApprovals: number;
+  cumulativeAuxiliary: number;
+  cumulativeRejections: number;
+  cumulativeInfraFailures: number;
 }
 
-export interface ReplayComparisonResult {
+export interface ReplayComparisonOutput {
+  budgetMode: ReplayBudgetMode;
+  budgetTarget: number;
   seed: number;
-  totalSteps: number;
-  failureTargeted: ReplayStep[];
-  uniformControl: ReplayStep[];
+  targetCluster: ClusterId;
+  initialLedger: LedgerState;
+  targetedSteps: ReplayStepRecord[];
+  uniformSteps: ReplayStepRecord[];
+  note: string;
 }
 
-export interface BudgetMetricValue {
+export type BudgetStageId =
+  | 'generation'
+  | 'syntax_retry'
+  | 'verification'
+  | 'deduplication'
+  | 'probing'
+  | 'ingestion'
+  | 'fine_tuning'
+  | 'evaluation';
+
+export type MeasurementStatus = 'Measured' | 'Estimated' | 'Not recorded';
+
+export interface StageBudgetMetric {
+  id: string;
+  stage: BudgetStageId;
+  condition: CurriculumPolicy;
+  metricName: string;
   value: number | null;
   unit: string;
-  recordedAt: string | null;
-  measurementNote: string;
+  status: MeasurementStatus;
+  source: string;
+  measurementStage: string;
+  assumptionNote?: string;
 }
 
-export interface BudgetConditionRecord {
-  condition: CurriculumPolicy;
-  label: string;
-  provenanceTag: string;
-  generationAttempts: BudgetMetricValue;
-  primaryApprovals: BudgetMetricValue;
-  apiCalls: BudgetMetricValue;
-  verificationCostUsd: BudgetMetricValue;
-  probingCostUsd: BudgetMetricValue;
-  trainingTokens: BudgetMetricValue;
-  computeGpuHours: BudgetMetricValue;
+export type ParityVerdict = 'Matched' | 'Mismatched' | 'Not established';
+
+export interface ParityAxisReport {
+  id: string;
+  axisName: string;
+  targetedSummary: string;
+  uniformSummary: string;
+  verdict: ParityVerdict;
+  rationale: string;
 }
 
-export interface BudgetDataset {
-  schemaVersion: string;
-  datasetId: string;
-  description: string;
-  isSyntheticReference: boolean;
-  missingPolicy: string;
-  records: BudgetConditionRecord[];
-}
+export type ScenarioPresetId = 'neutral' | 'favourable' | 'adverse';
 
-export interface ScenarioParameters {
-  attributionReliability: number; // 0.1 to 1.0
-  learningEffectiveness: number; // 0.1 to 1.0
-  withinClusterImprovement: number; // 0.05 to 0.60
-  crossClusterTransfer: number; // 0.0 to 0.35
-  negativeTransfer: number; // 0.0 to 0.25
-  budgetSteps: number; // 40 to 240
+export interface ScenarioConfiguration {
+  modelVersion: 'vgcl.scenario.v1';
+  preset: ScenarioPresetId | 'custom';
   seed: number;
+  targetedExposurePerCluster: number;
+  uniformExposurePerCluster: number;
+  learningResponseSlope: number;
+  learningSaturationScale: number;
+  attributionConfusionMatrix: number[][]; // 8x8 row-stochastic A_ij = P(observed j | actual i)
+  transferAssumptionMatrix: number[][]; // 8x8 T_ij hypothetical effect of cluster i exposure on cluster j
 }
 
-export interface ClusterTransferOutcome {
+export interface ScenarioClusterResult {
   clusterId: ClusterId;
-  clusterName: string;
-  failureTargetedGain: number;
-  uniformControlGain: number;
-  advantageDelta: number;
-  ftAcceptedExposure: number;
-  ucAcceptedExposure: number;
+  clusterShort: string;
+  targetedRawGain: number;
+  uniformRawGain: number;
+  targetedAttributionAdjustedGain: number;
+  uniformAttributionAdjustedGain: number;
+  withinClusterContribution: number;
+  crossClusterContribution: number;
+  negativeTransferContribution: number;
+  differenceFromZero: number;
+  policyDelta: number;
 }
 
-export interface ScenarioSimulationResult {
+export interface ScenarioSimulationOutput {
   isIllustrative: true;
-  assumptions: string[];
-  parameters: ScenarioParameters;
-  transferMatrix: number[][]; // 8x8 matrix C1..C8 -> C1..C8
-  clusterOutcomes: ClusterTransferOutcome[];
-  meanFailureTargetedGain: number;
-  meanUniformControlGain: number;
-  netTransferAdvantage: number;
+  config: ScenarioConfiguration;
+  equations: string[];
+  clusterResults: ScenarioClusterResult[];
+  meanTargetedGain: number;
+  meanUniformGain: number;
+  meanPolicyDelta: number;
+  sensitivity: {
+    parameter: string;
+    lowValueLabel: string;
+    highValueLabel: string;
+    deltaSwing: number;
+  }[];
 }
 
-export interface EmpiricalClusterScore {
-  clusterId: ClusterId;
-  baselinePassRate: number;
-  failureTargetedPassRate: number;
-  uniformControlPassRate: number;
-  sampleCount: number;
-}
-
-export interface EmpiricalRunExport {
-  schemaVersion: 'vgcl.empirical.v1';
+export interface EmpiricalExperimentIdentity {
   runId: string;
-  status: 'validated';
-  provenance: {
-    sourceRepository: string;
-    commitSha: string;
-    experimentFreezeRef: string;
-    exportedAt: string;
-    evaluatorNotes: string;
-  };
-  budgets: BudgetConditionRecord[];
-  clusterEvaluations: EmpiricalClusterScore[];
+  sourceRepository: string;
+  commitSha: string;
+  experimentFreezeRef: string;
+  generatorModel: string;
+  baseModel: string;
+  tokenizerId: string;
+  probePolicyHash: string;
+  fineTuningConfig: string;
+  datasetSplitId: string;
+  evaluationPolicy: string;
+  exportedAt: string;
+  probeDigestSha256?: string;
+  evaluatorNotes?: string;
+}
+
+export interface EmpiricalConditionSummary {
+  conditionId: string;
+  policy: CurriculumPolicy;
+  trainingSeed: number;
+  targetCluster: ClusterId | null;
+  curriculumManifestHash: string;
+  candidateAttempts: number;
+  primaryApprovals: number;
+  trainingTokens: number | null;
+  computeGpuHours: number | null;
+}
+
+export interface EmpiricalBaselineEvaluation {
+  evaluationCluster: ClusterId;
+  evaluationDataset: string;
+  successes: number;
+  trials: number;
+}
+
+export interface EmpiricalObservation {
+  conditionId: string;
+  policy: CurriculumPolicy;
+  trainingSeed: number;
+  interventionCluster: ClusterId | null;
+  evaluationCluster: ClusterId;
+  evaluationDataset: string;
+  successes: number;
+  trials: number;
+}
+
+export interface EmpiricalStageBudgetEntry {
+  stage: BudgetStageId;
+  condition: CurriculumPolicy;
+  metricName: string;
+  value: number | null;
+  unit: string;
+  status: MeasurementStatus;
+  source: string;
+  notes?: string;
+}
+
+export interface EmpiricalRunV2 {
+  schemaVersion: 'vgcl.empirical.v2';
+  experimentIdentity: EmpiricalExperimentIdentity;
+  conditions: EmpiricalConditionSummary[];
+  baselineEvaluations: EmpiricalBaselineEvaluation[];
+  observations: EmpiricalObservation[];
+  stageBudgets: EmpiricalStageBudgetEntry[];
+}
+
+export interface ProvenanceVerificationState {
+  schemaValid: boolean;
+  internallyConsistentAndSupplied: boolean;
+  provenanceAuthenticated: false; // Local browser validator cannot independently authenticate remote provenance
+  authenticationNote: string;
+}
+
+export interface EmpiricalClusterStatisticalRow {
+  evaluationCluster: ClusterId;
+  baselineRate: number;
+  targetedSeedRates: number[];
+  uniformSeedRates: number[];
+  targetedMean: number;
+  targetedSd: number;
+  uniformMean: number;
+  uniformSd: number;
+  absoluteDifference: number;
+  hedgesG: number | null;
+  welchT: number | null;
+  welchDf: number | null;
+  rawPValue: number | null;
+  holmAdjustedPValue: number | null;
+  inferenceStatus: string;
 }

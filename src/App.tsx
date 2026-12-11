@@ -6,13 +6,17 @@ import { CurriculumReplay } from './components/CurriculumReplay';
 import { BudgetInspector } from './components/BudgetInspector';
 import { ScenarioExplorer } from './components/ScenarioExplorer';
 import { EmpiricalResults } from './components/EmpiricalResults';
+import { PROTOCOL_SNAPSHOT } from './protocol/provenance';
+import { EmpiricalRunV2 } from './types/vgcl';
 
 export const App: React.FC = () => {
   const [activeTab, setActiveTab] = useState<ExplorerTab>('protocol');
   const [boundariesOpen, setBoundariesOpen] = useState<boolean>(false);
+  const [importedEmpiricalRun, setImportedEmpiricalRun] =
+    useState<EmpiricalRunV2 | null>(null);
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col">
+    <div className="flex min-h-screen flex-col bg-slate-50 text-slate-900">
       <HeaderNav
         activeTab={activeTab}
         onSelectTab={setActiveTab}
@@ -22,15 +26,23 @@ export const App: React.FC = () => {
       <main className="mx-auto w-full max-w-[1360px] flex-1 px-6 py-8">
         {activeTab === 'protocol' && <ProtocolExplorer />}
         {activeTab === 'replay' && <CurriculumReplay />}
-        {activeTab === 'budget' && <BudgetInspector />}
+        {activeTab === 'budget' && (
+          <BudgetInspector importedEmpiricalRun={importedEmpiricalRun} />
+        )}
         {activeTab === 'scenarios' && <ScenarioExplorer />}
-        {activeTab === 'empirical' && <EmpiricalResults />}
+        {activeTab === 'empirical' && (
+          <EmpiricalResults
+            loadedRun={importedEmpiricalRun}
+            onRunChange={setImportedEmpiricalRun}
+          />
+        )}
       </main>
 
       <footer className="border-t border-slate-200 bg-white py-5">
         <div className="mx-auto flex max-w-[1360px] flex-wrap items-center justify-between gap-4 px-6 text-xs text-slate-500">
           <span>
-            VGCL Explorer · Interactive companion to VGCL Pipeline · Runs deterministically without a model API or backend
+            VGCL Explorer · Pinned upstream reference {PROTOCOL_SNAPSHOT.upstreamRepository}@
+            {PROTOCOL_SNAPSHOT.upstreamCommit.slice(0, 10)} · Client-side static execution
           </span>
           <button
             type="button"

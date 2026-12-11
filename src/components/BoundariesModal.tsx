@@ -1,39 +1,61 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import { ExternalLink, X } from 'lucide-react';
-import protocolJson from '../data/protocolSpec.json';
-import { ProtocolSpecification } from '../types/vgcl';
-
-const protocol = protocolJson as ProtocolSpecification;
+import { PROTOCOL_SNAPSHOT } from '../protocol/provenance';
 
 interface BoundariesModalProps {
   isOpen: boolean;
   onClose: () => void;
 }
 
+const PINNED_COMMIT = PROTOCOL_SNAPSHOT.upstreamCommit;
+const REPO_BASE = `https://github.com/${PROTOCOL_SNAPSHOT.upstreamRepository}/blob/${PINNED_COMMIT}`;
+
 const REFERENCE_LINKS = [
   {
-    label: 'VGCL Pipeline Repository',
-    href: 'https://github.com/tazwaryayyyy/VGCL_Pipeline',
-    detail: 'Source of truth for experimental methodology and implementation.',
+    label: 'VGCL_Pipeline Snapshot (Pinned Main Commit)',
+    href: `https://github.com/${PROTOCOL_SNAPSHOT.upstreamRepository}/tree/${PINNED_COMMIT}`,
+    detail: `Commit ${PINNED_COMMIT}`,
   },
   {
     label: 'Experiment Freeze Specification',
-    href: 'https://github.com/tazwaryayyyy/VGCL_Pipeline/blob/main/docs/EXPERIMENT_FREEZE.md',
-    detail: 'Frozen protocol rules, subtype domains, and cluster definitions.',
+    href: `${REPO_BASE}/${PROTOCOL_SNAPSHOT.freezeDoc}`,
+    detail: 'Frozen subtype domain, cluster definitions, and pre-registered experimental rules.',
   },
   {
     label: 'Reproducibility Protocol',
-    href: 'https://github.com/tazwaryayyyy/VGCL_Pipeline/blob/main/docs/REPRODUCIBILITY.md',
-    detail: 'Determinism requirements, seed management, and audit procedures.',
+    href: `${REPO_BASE}/${PROTOCOL_SNAPSHOT.reproducibilityDoc}`,
+    detail: 'Seed discipline, ledger integrity, and probe digest verification.',
   },
   {
-    label: 'Transfer Matrix Implementation',
-    href: 'https://github.com/tazwaryayyyy/VGCL_Pipeline/blob/main/transfer_matrix.py',
-    detail: 'Reference implementation of within-cluster and cross-cluster evaluation.',
+    label: 'Targeted & Uniform Generation Schedulers',
+    href: `${REPO_BASE}/targeted_generation.py`,
+    detail: 'CLUSTER_SUBTYPE_COMPATIBILITY, stratum intersection, and w_s = 1 + 0.5 r_s weighting.',
+  },
+  {
+    label: 'Quality Gates, Executor & Probe Merge',
+    href: `${REPO_BASE}/quality_gates.py`,
+    detail: 'AST independence (< 0.85), deduplication (< 0.70), Phase A/B sandbox, and reconciliation.',
+  },
+  {
+    label: 'Statistical Analysis',
+    href: `${REPO_BASE}/statistical_analysis.py`,
+    detail: 'Welch t-test, Holm-Bonferroni correction, and seed-level reporting.',
   },
 ];
 
 export const BoundariesModal: React.FC<BoundariesModalProps> = ({ isOpen, onClose }) => {
+  const closeBtnRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    closeBtnRef.current?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isOpen, onClose]);
+
   if (!isOpen) return null;
 
   return (
@@ -47,17 +69,18 @@ export const BoundariesModal: React.FC<BoundariesModalProps> = ({ isOpen, onClos
         <div className="flex items-start justify-between gap-4 border-b border-slate-200 pb-4">
           <div>
             <h2 id="boundaries-modal-title" className="text-xl font-semibold text-slate-900">
-              Scientific Boundaries & Source Provenance
+              Scientific Boundaries & Pinned Provenance
             </h2>
-            <p className="mt-1 text-sm text-slate-600">
-              Scope constraints separating VGCL Explorer inspections from empirical claims.
+            <p className="mt-1 font-mono text-xs text-slate-500">
+              Upstream commit {PINNED_COMMIT.slice(0, 12)} · Snapshot {PROTOCOL_SNAPSHOT.schemaVersion}
             </p>
           </div>
           <button
+            ref={closeBtnRef}
             type="button"
             onClick={onClose}
             aria-label="Close boundaries dialog"
-            className="rounded-lg p-2 text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900"
+            className="rounded-lg p-2 text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-2 focus-visible:outline-blue-600"
           >
             <X className="h-5 w-5" />
           </button>
@@ -74,13 +97,13 @@ export const BoundariesModal: React.FC<BoundariesModalProps> = ({ isOpen, onClos
 
           <section>
             <h3 className="text-sm font-semibold text-slate-900">Methodological Boundaries</h3>
-            <ul className="mt-2 space-y-2.5">
-              {protocol.scientificBoundaries.map((boundary, idx) => (
+            <ul className="mt-2 space-y-2">
+              {PROTOCOL_SNAPSHOT.scientificBoundaries.map((boundary, idx) => (
                 <li
                   key={idx}
                   className="flex items-start gap-3 rounded-lg border border-slate-200 bg-white p-3 text-sm leading-relaxed text-slate-700"
                 >
-                  <span className="font-mono text-xs font-semibold text-blue-700 tabular-nums mt-0.5">
+                  <span className="mt-0.5 font-mono text-xs font-semibold text-blue-700 tabular-nums">
                     0{idx + 1}.
                   </span>
                   <span>{boundary}</span>
@@ -90,7 +113,7 @@ export const BoundariesModal: React.FC<BoundariesModalProps> = ({ isOpen, onClos
           </section>
 
           <section>
-            <h3 className="text-sm font-semibold text-slate-900">Reference Documentation</h3>
+            <h3 className="text-sm font-semibold text-slate-900">Pinned Upstream Sources</h3>
             <div className="mt-2 divide-y divide-slate-200 rounded-lg border border-slate-200">
               {REFERENCE_LINKS.map((ref) => (
                 <a

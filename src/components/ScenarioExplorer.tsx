@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { AlertTriangle, RotateCcw } from 'lucide-react';
+import { AlertTriangle, Download } from 'lucide-react';
 import {
   BarChart,
   Bar,
@@ -11,481 +11,507 @@ import {
   Legend,
   ReferenceLine,
 } from 'recharts';
-import { runScenarioSimulation } from '../engine/scenarioSimulator';
-import { ClusterId, ScenarioParameters } from '../types/vgcl';
+import { CANONICAL_CLUSTER_IDS } from '../protocol/clusters';
+import { buildPresetConfiguration, evaluateScenario } from '../simulation/scenario';
+import { normalizeRowStochasticMatrix } from '../simulation/transfer';
+import { ScenarioConfiguration, ScenarioPresetId } from '../types/vgcl';
 
-const CLUSTERS: ClusterId[] = ['C1', 'C2', 'C3', 'C4', 'C5', 'C6', 'C7', 'C8'];
-
-const DEFAULT_PARAMS: ScenarioParameters = {
-  attributionReliability: 0.8,
-  learningEffectiveness: 0.72,
-  withinClusterImprovement: 0.34,
-  crossClusterTransfer: 0.14,
-  negativeTransfer: 0.06,
-  budgetSteps: 96,
-  seed: 2026,
-};
-
-const PRESETS: { label: string; params: ScenarioParameters }[] = [
-  {
-    label: 'Balanced Reference',
-    params: DEFAULT_PARAMS,
-  },
-  {
-    label: 'Noisy Attribution',
-    params: {
-      ...DEFAULT_PARAMS,
-      attributionReliability: 0.35,
-      withinClusterImprovement: 0.28,
-      crossClusterTransfer: 0.08,
-    },
-  },
-  {
-    label: 'High Interference',
-    params: {
-      ...DEFAULT_PARAMS,
-      withinClusterImprovement: 0.3,
-      crossClusterTransfer: 0.06,
-      negativeTransfer: 0.22,
-    },
-  },
-  {
-    label: 'Strong Cross-Transfer',
-    params: {
-      ...DEFAULT_PARAMS,
-      attributionReliability: 0.9,
-      learningEffectiveness: 0.85,
-      withinClusterImprovement: 0.42,
-      crossClusterTransfer: 0.26,
-      negativeTransfer: 0.03,
-    },
-  },
-];
-
-function getMatrixCellStyle(val: number): { bg: string; text: string } {
-  if (val >= 0.25) return { bg: '#1D4ED8', text: '#FFFFFF' };
-  if (val >= 0.12) return { bg: '#3B82F6', text: '#FFFFFF' };
-  if (val >= 0.04) return { bg: '#93C5FD', text: '#0F172A' };
-  if (val > 0) return { bg: '#DBEAFE', text: '#0F172A' };
-  if (val === 0) return { bg: '#F8FAFC', text: '#475569' };
-  if (val > -0.05) return { bg: '#FEF3C7', text: '#92400E' };
-  return { bg: '#F59E0B', text: '#0F172A' };
-}
+const SHORT_CLUSTERS = CANONICAL_CLUSTER_IDS.map((id) => id.slice(0, 5));
 
 export const ScenarioExplorer: React.FC = () => {
-  const [params, setParams] = useState<ScenarioParameters>(DEFAULT_PARAMS);
-  const [hoveredCell, setHoveredCell] = useState<{
-    row: number;
-    col: number;
-    value: number;
-  } | null>(null);
+  const [config, setConfig] = useState<ScenarioConfiguration>(() =>
+    buildPresetConfiguration('neutral'),
+  );
+  const [activeMatrixTab, setActiveMatrixTab] = useState<'attribution' | 'transfer'>(
+    'transfer',
+  );
 
-  const result = useMemo(() => runScenarioSimulation(params), [params]);
+  const output = useMemo(() => evaluateScenario(config), [config]);
 
-  const updateParam = <K extends keyof ScenarioParameters>(
+  const applyPreset = (preset: ScenarioPresetId) => {
+    setConfig(buildPresetConfiguration(preset));
+  };
+
+  const updateScalar = <K extends keyof ScenarioConfiguration>(
     key: K,
-    value: ScenarioParameters[K],
+    value: ScenarioConfiguration[K],
   ) => {
-    setParams((prev) => ({ ...prev, [key]: value }));
+    setConfig((prev) => ({ ...prev, preset: 'custom', [key]: value }));
+  };
+
+  const updateMatrixCell = (
+    matrixKey: 'attributionConfusionMatrix' | 'transferAssumptionMatrix',
+    rowIdx: number,
+    colIdx: number,
+    value: number,
+  ) => {
+    setConfig((prev) => {
+      const cloned = prev[matrixKey].map((r) => [...r]);
+      cloned[rowIdx][colIdx] = Number.isFinite(value) ? value : 0;
+      return {
+        ...prev,
+        preset: 'custom',
+        [matrixKey]: cloned,
+      };
+    });
+  };
+
+  const handleNormalizeAttribution = () => {
+    setConfig((prev) => ({
+      ...prev,
+      preset: 'custom',
+      attributionConfusionMatrix: normalizeRowStochasticMatrix(
+        prev.attributionConfusionMatrix,
+      ),
+    }));
+  };
+
+  const handleExportJson = () => {
+    const payload = {
+      exportedAt: new Date().toISOString(),
+      isIllustrative: true,
+      configuration: output.config,
+      equations: output.equations,
+      results: {
+        meanTargetedGain: output.meanTargetedGain,
+        meanUniformGain: output.meanUniformGain,
+        meanPolicyDelta: output.meanPolicyDelta,
+        clusterResults: output.clusterResults,
+      },
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], {
+      type: 'application/json',
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `vgcl-scenario-${config.preset}-seed${config.seed}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
   };
 
   return (
     <div className="space-y-6">
-      {/* Header & Illustrative Disclaimer */}
+      {/* Header & Disclaimer */}
       <section className="flex flex-col justify-between gap-4 border-b border-slate-200 pb-5 lg:flex-row lg:items-end">
         <div className="max-w-3xl">
-          <p className="text-xs font-medium text-slate-500">
-            Scenario Explorer · Illustrative Synthetic Simulation · Not Empirical Evidence
+          <p className="font-mono text-xs text-slate-500">
+            Scenario Explorer · Model {config.modelVersion} · Illustrative Assumptions Only
           </p>
           <h1 className="mt-1.5 text-2xl font-semibold tracking-tight text-slate-900 sm:text-3xl">
-            Hypothetical Capability-Transfer Simulator
+            Explicit-Assumption Scenario Sandbox
           </h1>
           <p className="mt-1.5 text-sm leading-relaxed text-slate-600">
-            Explore how attribution reliability, learning effectiveness, within-cluster gain, and
-            cross-cluster or negative transfer assumptions alter projected outcomes under matched
-            budgets.
+            Investigates hypothetical relationships between attribution confusion A_ij, transfer
+            assumptions T_ij, and learning exposure. Contains zero hidden constants—every displayed
+            result is directly reproducible from the stated equations and inputs.
           </p>
         </div>
 
-        <div className="flex items-start gap-2.5 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900 max-w-md">
-          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
-          <span>
-            Illustrative model only: simulated outcomes depend strictly on your selected
-            assumptions and do not predict actual VGCL fine-tuning performance.
-          </span>
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={handleExportJson}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
+          >
+            <Download className="h-3.5 w-3.5" />
+            <span>Export Scenario JSON</span>
+          </button>
         </div>
       </section>
 
-      {/* Preset Bar */}
-      <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-xs font-medium text-slate-600 mr-1">Assumptions Presets:</span>
-          {PRESETS.map((preset) => (
-            <button
-              key={preset.label}
-              type="button"
-              onClick={() => setParams(preset.params)}
-              className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-100 hover:text-slate-900 whitespace-nowrap shrink-0"
-            >
-              {preset.label}
-            </button>
-          ))}
-        </div>
+      <div className="flex items-start gap-2.5 rounded-lg border border-amber-200 bg-amber-50 p-4 text-xs text-amber-900">
+        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+        <span>
+          <strong>Illustrative Only:</strong> Scenario Explorer investigates hypothetical
+          assumptions and sensitivity; it does not predict actual VGCL performance or substitute for
+          empirical training.
+        </span>
+      </div>
 
-        <button
-          type="button"
-          onClick={() => setParams(DEFAULT_PARAMS)}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
-        >
-          <RotateCcw className="h-3.5 w-3.5" />
-          <span>Reset Defaults</span>
-        </button>
-      </section>
-
-      {/* Two-Zone Split: Parameter Control Deck (left) + Visualization Stage (right) */}
-      <section className="grid grid-cols-1 gap-6 lg:grid-cols-12 items-start">
-        {/* Left Parameter Sliders */}
-        <div className="space-y-5 rounded-xl border border-slate-200 bg-white p-5 lg:col-span-4">
-          <h2 className="border-b border-slate-200 pb-3 text-base font-semibold text-slate-900">
-            Simulation Parameters
-          </h2>
-
-          <div className="space-y-4">
-            <div>
-              <div className="flex items-center justify-between text-xs">
-                <label htmlFor="param-attr" className="font-medium text-slate-700">
-                  Attribution Reliability
-                </label>
-                <span className="font-mono font-semibold text-slate-900 tabular-nums">
-                  {(params.attributionReliability * 100).toFixed(0)}%
-                </span>
-              </div>
-              <input
-                id="param-attr"
-                type="range"
-                min={0.1}
-                max={1.0}
-                step={0.05}
-                value={params.attributionReliability}
-                onChange={(e) => updateParam('attributionReliability', Number(e.target.value))}
-                className="mt-1.5 w-full accent-blue-600"
-              />
-              <p className="mt-1 text-[11px] text-slate-500">
-                Accuracy with which Stage 4 probe traces isolate the true failure mode.
-              </p>
-            </div>
-
-            <div>
-              <div className="flex items-center justify-between text-xs">
-                <label htmlFor="param-learn" className="font-medium text-slate-700">
-                  Learning Effectiveness
-                </label>
-                <span className="font-mono font-semibold text-slate-900 tabular-nums">
-                  {(params.learningEffectiveness * 100).toFixed(0)}%
-                </span>
-              </div>
-              <input
-                id="param-learn"
-                type="range"
-                min={0.1}
-                max={1.0}
-                step={0.05}
-                value={params.learningEffectiveness}
-                onChange={(e) => updateParam('learningEffectiveness', Number(e.target.value))}
-                className="mt-1.5 w-full accent-blue-600"
-              />
-              <p className="mt-1 text-[11px] text-slate-500">
-                Overall conversion from accepted curriculum exposure to capability gain.
-              </p>
-            </div>
-
-            <div>
-              <div className="flex items-center justify-between text-xs">
-                <label htmlFor="param-within" className="font-medium text-slate-700">
-                  Within-Cluster Improvement
-                </label>
-                <span className="font-mono font-semibold text-slate-900 tabular-nums">
-                  +{(params.withinClusterImprovement * 100).toFixed(0)}%
-                </span>
-              </div>
-              <input
-                id="param-within"
-                type="range"
-                min={0.05}
-                max={0.6}
-                step={0.02}
-                value={params.withinClusterImprovement}
-                onChange={(e) => updateParam('withinClusterImprovement', Number(e.target.value))}
-                className="mt-1.5 w-full accent-blue-600"
-              />
-              <p className="mt-1 text-[11px] text-slate-500">
-                Diagonal transfer coefficient (training on Ci improving held-out Ci).
-              </p>
-            </div>
-
-            <div>
-              <div className="flex items-center justify-between text-xs">
-                <label htmlFor="param-cross" className="font-medium text-slate-700">
-                  Cross-Cluster Transfer
-                </label>
-                <span className="font-mono font-semibold text-slate-900 tabular-nums">
-                  +{(params.crossClusterTransfer * 100).toFixed(0)}%
-                </span>
-              </div>
-              <input
-                id="param-cross"
-                type="range"
-                min={0.0}
-                max={0.35}
-                step={0.02}
-                value={params.crossClusterTransfer}
-                onChange={(e) => updateParam('crossClusterTransfer', Number(e.target.value))}
-                className="mt-1.5 w-full accent-blue-600"
-              />
-              <p className="mt-1 text-[11px] text-slate-500">
-                Positive off-diagonal spillover between structurally coupled clusters.
-              </p>
-            </div>
-
-            <div>
-              <div className="flex items-center justify-between text-xs">
-                <label htmlFor="param-neg" className="font-medium text-slate-700">
-                  Negative Transfer Penalty
-                </label>
-                <span className="font-mono font-semibold text-amber-700 tabular-nums">
-                  -{(params.negativeTransfer * 100).toFixed(0)}%
-                </span>
-              </div>
-              <input
-                id="param-neg"
-                type="range"
-                min={0.0}
-                max={0.25}
-                step={0.01}
-                value={params.negativeTransfer}
-                onChange={(e) => updateParam('negativeTransfer', Number(e.target.value))}
-                className="mt-1.5 w-full accent-amber-600"
-              />
-              <p className="mt-1 text-[11px] text-slate-500">
-                Interference across competing failure modes (e.g., strict format vs overflow).
-              </p>
-            </div>
-
-            <div>
-              <div className="flex items-center justify-between text-xs">
-                <label htmlFor="param-budget" className="font-medium text-slate-700">
-                  Matched Attempt Budget
-                </label>
-                <span className="font-mono font-semibold text-slate-900 tabular-nums">
-                  {params.budgetSteps} attempts
-                </span>
-              </div>
-              <input
-                id="param-budget"
-                type="range"
-                min={48}
-                max={192}
-                step={12}
-                value={params.budgetSteps}
-                onChange={(e) => updateParam('budgetSteps', Number(e.target.value))}
-                className="mt-1.5 w-full accent-blue-600"
-              />
-            </div>
+      {/* Presets & Explicit Equations */}
+      <section className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+        <div className="space-y-4 rounded-xl border border-slate-200 bg-white p-5 lg:col-span-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-sm font-semibold text-slate-900">Scenario Presets</h2>
+            <span className="font-mono text-xs text-slate-500">Active: {config.preset}</span>
           </div>
-        </div>
 
-        {/* Right Visualization Stage */}
-        <div className="space-y-6 lg:col-span-8">
-          {/* Illustrative Summary Metrics */}
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-            <div className="rounded-xl border border-slate-200 bg-white p-4">
-              <div className="text-xs font-medium text-slate-500">
-                Illustrative Mean Gain (FT)
-              </div>
-              <div className="mt-1 font-mono text-2xl font-semibold text-blue-700 tabular-nums">
-                {result.meanFailureTargetedGain >= 0 ? '+' : ''}
-                {result.meanFailureTargetedGain.toFixed(2)} pp
-              </div>
-              <div className="mt-1 text-[11px] text-slate-500">
-                Simulated mean across C1–C8
-              </div>
-            </div>
-
-            <div className="rounded-xl border border-slate-200 bg-white p-4">
-              <div className="text-xs font-medium text-slate-500">
-                Illustrative Mean Gain (UC)
-              </div>
-              <div className="mt-1 font-mono text-2xl font-semibold text-teal-700 tabular-nums">
-                {result.meanUniformControlGain >= 0 ? '+' : ''}
-                {result.meanUniformControlGain.toFixed(2)} pp
-              </div>
-              <div className="mt-1 text-[11px] text-slate-500">
-                Simulated mean across C1–C8
-              </div>
-            </div>
-
-            <div className="rounded-xl border border-slate-200 bg-white p-4">
-              <div className="text-xs font-medium text-slate-500">
-                Illustrative Policy Delta (FT − UC)
-              </div>
-              <div
-                className={`mt-1 font-mono text-2xl font-semibold tabular-nums ${
-                  result.netTransferAdvantage >= 0 ? 'text-emerald-700' : 'text-amber-700'
+          <div className="grid grid-cols-3 gap-2">
+            {(
+              [
+                { id: 'neutral', label: 'Neutral', note: 'Zero targeted advantage' },
+                { id: 'favourable', label: 'Favourable', note: 'Targeting works well' },
+                { id: 'adverse', label: 'Adverse', note: 'Noise & negative transfer' },
+              ] as const
+            ).map((preset) => (
+              <button
+                key={preset.id}
+                type="button"
+                onClick={() => applyPreset(preset.id)}
+                className={`rounded-lg border p-2.5 text-left transition-colors ${
+                  config.preset === preset.id
+                    ? 'border-blue-600 bg-blue-50 text-blue-900'
+                    : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
                 }`}
               >
-                {result.netTransferAdvantage >= 0 ? '+' : ''}
-                {result.netTransferAdvantage.toFixed(2)} pp
+                <div className="text-xs font-semibold">{preset.label}</div>
+                <div className="mt-0.5 text-[11px] opacity-80">{preset.note}</div>
+              </button>
+            ))}
+          </div>
+
+          <div className="space-y-3 border-t border-slate-200 pt-4 text-xs">
+            <div>
+              <div className="flex justify-between">
+                <label htmlFor="sc-ft-exp" className="font-medium text-slate-700">
+                  Targeted Exposure / Cluster (E_T)
+                </label>
+                <span className="font-mono font-semibold tabular-nums">
+                  {config.targetedExposurePerCluster} units
+                </span>
               </div>
-              <div className="mt-1 text-[11px] text-slate-500">
-                Hypothetical net difference
+              <input
+                id="sc-ft-exp"
+                type="range"
+                min={0}
+                max={100}
+                step={2}
+                value={config.targetedExposurePerCluster}
+                onChange={(e) =>
+                  updateScalar('targetedExposurePerCluster', Number(e.target.value))
+                }
+                className="mt-1 w-full accent-blue-600"
+              />
+            </div>
+
+            <div>
+              <div className="flex justify-between">
+                <label htmlFor="sc-uc-exp" className="font-medium text-slate-700">
+                  Uniform Exposure / Cluster (E_U)
+                </label>
+                <span className="font-mono font-semibold tabular-nums">
+                  {config.uniformExposurePerCluster} units
+                </span>
+              </div>
+              <input
+                id="sc-uc-exp"
+                type="range"
+                min={0}
+                max={100}
+                step={2}
+                value={config.uniformExposurePerCluster}
+                onChange={(e) =>
+                  updateScalar('uniformExposurePerCluster', Number(e.target.value))
+                }
+                className="mt-1 w-full accent-teal-600"
+              />
+            </div>
+
+            <div>
+              <div className="flex justify-between">
+                <label htmlFor="sc-alpha" className="font-medium text-slate-700">
+                  Learning Response Slope (alpha)
+                </label>
+                <span className="font-mono font-semibold tabular-nums">
+                  {config.learningResponseSlope.toFixed(2)}
+                </span>
+              </div>
+              <input
+                id="sc-alpha"
+                type="range"
+                min={0.1}
+                max={3.0}
+                step={0.05}
+                value={config.learningResponseSlope}
+                onChange={(e) =>
+                  updateScalar('learningResponseSlope', Number(e.target.value))
+                }
+                className="mt-1 w-full accent-blue-600"
+              />
+            </div>
+
+            <div>
+              <div className="flex justify-between">
+                <label htmlFor="sc-scale" className="font-medium text-slate-700">
+                  Saturation Scale (S)
+                </label>
+                <span className="font-mono font-semibold tabular-nums">
+                  {config.learningSaturationScale}
+                </span>
+              </div>
+              <input
+                id="sc-scale"
+                type="range"
+                min={5}
+                max={120}
+                step={5}
+                value={config.learningSaturationScale}
+                onChange={(e) =>
+                  updateScalar('learningSaturationScale', Number(e.target.value))
+                }
+                className="mt-1 w-full accent-blue-600"
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* Equations & Summary */}
+        <div className="space-y-4 rounded-xl border border-slate-200 bg-white p-5 lg:col-span-7">
+          <h2 className="text-sm font-semibold text-slate-900">
+            Explicit Model Equations
+          </h2>
+          <div className="space-y-1.5 rounded-lg border border-slate-200 bg-slate-50 p-3.5 font-mono text-xs text-slate-800">
+            {output.equations.map((eq, idx) => (
+              <div key={idx}>{eq}</div>
+            ))}
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div className="rounded-lg border border-slate-200 p-3">
+              <div className="text-xs text-slate-500">Mean Targeted Gain (Illustrative)</div>
+              <div className="mt-1 font-mono text-xl font-semibold text-blue-700 tabular-nums">
+                {output.meanTargetedGain >= 0 ? '+' : ''}
+                {output.meanTargetedGain.toFixed(4)}
+              </div>
+            </div>
+            <div className="rounded-lg border border-slate-200 p-3">
+              <div className="text-xs text-slate-500">Mean Uniform Gain (Illustrative)</div>
+              <div className="mt-1 font-mono text-xl font-semibold text-teal-700 tabular-nums">
+                {output.meanUniformGain >= 0 ? '+' : ''}
+                {output.meanUniformGain.toFixed(4)}
+              </div>
+            </div>
+            <div className="rounded-lg border border-slate-200 p-3">
+              <div className="text-xs text-slate-500">Mean Policy Delta (FT − UC)</div>
+              <div className="mt-1 font-mono text-xl font-semibold text-slate-900 tabular-nums">
+                {output.meanPolicyDelta >= 0 ? '+' : ''}
+                {output.meanPolicyDelta.toFixed(4)}
               </div>
             </div>
           </div>
 
-          {/* Cluster Capability Gain Bar Chart */}
-          <div className="rounded-xl border border-slate-200 bg-white p-5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h3 className="text-base font-semibold text-slate-900">
-                  Illustrative Cluster Transfer Outcomes (C1–C8)
-                </h3>
-                <p className="text-xs text-slate-500">
-                  Projected percentage-point pass-rate delta under current assumptions (illustrative only).
-                </p>
-              </div>
-            </div>
-
-            <div className="mt-4 h-64 w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart
-                  data={result.clusterOutcomes}
-                  margin={{ top: 8, right: 12, left: -12, bottom: 0 }}
-                >
-                  <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
-                  <XAxis dataKey="clusterId" tick={{ fontSize: 11, fill: '#475569' }} />
-                  <YAxis
-                    tickFormatter={(v) => `${v > 0 ? '+' : ''}${v}`}
-                    tick={{ fontSize: 11, fill: '#475569' }}
-                  />
-                  <ReferenceLine y={0} stroke="#64748B" />
-                  <Tooltip
-                    formatter={(value: number) => `${value >= 0 ? '+' : ''}${value.toFixed(2)} pp`}
-                    contentStyle={{ borderRadius: '8px', borderColor: '#CBD5E1', fontSize: '12px' }}
-                  />
-                  <Legend wrapperStyle={{ fontSize: '12px' }} />
-                  <Bar
-                    dataKey="failureTargetedGain"
-                    name="Failure-Targeted (Illustrative)"
-                    fill="#2563EB"
-                    radius={[4, 4, 0, 0]}
-                  />
-                  <Bar
-                    dataKey="uniformControlGain"
-                    name="Uniform Control (Illustrative)"
-                    fill="#0D9488"
-                    radius={[4, 4, 0, 0]}
-                  />
-                </BarChart>
-              </ResponsiveContainer>
+          {/* Sensitivity Breakdown */}
+          <div>
+            <h3 className="text-xs font-semibold text-slate-900">
+              One-at-a-Time Parameter Sensitivity (Absolute Policy Delta Swing)
+            </h3>
+            <div className="mt-2 overflow-x-auto">
+              <table className="w-full text-left text-xs tabular-nums">
+                <thead>
+                  <tr className="border-b border-slate-200 text-slate-500">
+                    <th className="py-1.5 pr-3 font-medium">Parameter</th>
+                    <th className="py-1.5 pr-3 font-medium">Low → High</th>
+                    <th className="py-1.5 font-medium">Delta Swing</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 font-mono">
+                  {output.sensitivity.map((row) => (
+                    <tr key={row.parameter}>
+                      <td className="py-1.5 pr-3 font-sans text-slate-700">{row.parameter}</td>
+                      <td className="py-1.5 pr-3 text-slate-600">
+                        {row.lowValueLabel} → {row.highValueLabel}
+                      </td>
+                      <td className="py-1.5 font-semibold text-slate-900">
+                        {row.deltaSwing.toFixed(4)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
           </div>
+        </div>
+      </section>
 
-          {/* 8x8 SVG Transfer Matrix Heatmap */}
-          <div className="rounded-xl border border-slate-200 bg-white p-5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h3 className="text-base font-semibold text-slate-900">
-                  Parameterized 8×8 Transfer Matrix
-                </h3>
-                <p className="text-xs text-slate-500">
-                  Row = Source training cluster · Column = Evaluated target cluster.
-                </p>
-              </div>
-              <div className="font-mono text-xs text-slate-700 tabular-nums">
-                {hoveredCell
-                  ? `${CLUSTERS[hoveredCell.row]} → ${CLUSTERS[hoveredCell.col]}: ${hoveredCell.value >= 0 ? '+' : ''}${hoveredCell.value.toFixed(3)}`
-                  : 'Hover cell for exact coefficient'}
-              </div>
-            </div>
+      {/* Editable 8x8 Matrices */}
+      <section className="rounded-xl border border-slate-200 bg-white p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-4">
+          <div>
+            <h2 className="text-base font-semibold text-slate-900">
+              Editable Assumption Matrices (8×8)
+            </h2>
+            <p className="text-xs text-slate-500">
+              Edit cells directly to test attribution confusion A_ij or hypothetical transfer coefficients T_ij.
+            </p>
+          </div>
 
-            <div className="mt-4 overflow-x-auto">
-              <svg
-                viewBox="0 0 560 320"
-                className="w-full min-w-[480px] max-w-[680px]"
-                role="img"
-                aria-label="8 by 8 capability transfer matrix heatmap across clusters C1 through C8"
+          <div className="flex flex-wrap items-center gap-2">
+            {activeMatrixTab === 'attribution' && (
+              <button
+                type="button"
+                onClick={handleNormalizeAttribution}
+                className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
               >
-                {/* Column labels */}
-                {CLUSTERS.map((colId, colIdx) => (
-                  <text
-                    key={`col-${colId}`}
-                    x={74 + colIdx * 58 + 26}
-                    y={22}
-                    textAnchor="middle"
-                    className="font-mono text-[11px] font-semibold fill-slate-600"
-                  >
-                    {colId}
-                  </text>
-                ))}
-
-                {result.transferMatrix.map((row, rowIdx) => (
-                  <g key={`row-${CLUSTERS[rowIdx]}`}>
-                    <text
-                      x={56}
-                      y={36 + rowIdx * 34 + 19}
-                      textAnchor="end"
-                      className="font-mono text-[11px] font-semibold fill-slate-600"
-                    >
-                      {CLUSTERS[rowIdx]}
-                    </text>
-
-                    {row.map((val, colIdx) => {
-                      const style = getMatrixCellStyle(val);
-                      const isDiag = rowIdx === colIdx;
-                      return (
-                        <g
-                          key={`cell-${rowIdx}-${colIdx}`}
-                          onMouseEnter={() => setHoveredCell({ row: rowIdx, col: colIdx, value: val })}
-                          onMouseLeave={() => setHoveredCell(null)}
-                        >
-                          <rect
-                            x={74 + colIdx * 58}
-                            y={36 + rowIdx * 34}
-                            width={52}
-                            height={28}
-                            rx={4}
-                            fill={style.bg}
-                            stroke={isDiag ? '#0F172A' : '#E2E8F0'}
-                            strokeWidth={isDiag ? 1.5 : 0.75}
-                          />
-                          <text
-                            x={74 + colIdx * 58 + 26}
-                            y={36 + rowIdx * 34 + 18}
-                            textAnchor="middle"
-                            fill={style.text}
-                            className="font-mono text-[10px] font-medium tabular-nums pointer-events-none"
-                          >
-                            {val >= 0 ? `+${val.toFixed(2)}` : val.toFixed(2)}
-                          </text>
-                        </g>
-                      );
-                    })}
-                  </g>
-                ))}
-              </svg>
+                Normalize Rows to 1.0
+              </button>
+            )}
+            <div className="flex rounded-lg bg-slate-100 p-1">
+              <button
+                type="button"
+                onClick={() => setActiveMatrixTab('transfer')}
+                className={`rounded-md px-3 py-1.5 text-xs font-medium ${
+                  activeMatrixTab === 'transfer'
+                    ? 'bg-white text-slate-900 shadow-sm'
+                    : 'text-slate-600'
+                }`}
+              >
+                Transfer Assumption T_ij
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveMatrixTab('attribution')}
+                className={`rounded-md px-3 py-1.5 text-xs font-medium ${
+                  activeMatrixTab === 'attribution'
+                    ? 'bg-white text-slate-900 shadow-sm'
+                    : 'text-slate-600'
+                }`}
+              >
+                Attribution Confusion A_ij
+              </button>
             </div>
+          </div>
+        </div>
 
-            {/* Active Assumptions Footer */}
-            <div className="mt-4 border-t border-slate-200 pt-4">
-              <h4 className="text-xs font-semibold text-slate-900">
-                Explicit Model Assumptions
-              </h4>
-              <ul className="mt-2 space-y-1 text-xs text-slate-600">
-                {result.assumptions.map((line, i) => (
-                  <li key={i}>• {line}</li>
+        <div className="mt-4 overflow-x-auto">
+          <table className="w-full min-w-[680px] border-collapse text-xs">
+            <thead>
+              <tr className="border-b border-slate-200 text-slate-500">
+                <th className="py-2 pr-3 text-left font-mono">
+                  {activeMatrixTab === 'transfer' ? 'Source \\ Target' : 'Actual \\ Observed'}
+                </th>
+                {SHORT_CLUSTERS.map((c) => (
+                  <th key={c} className="px-1.5 py-2 text-center font-mono font-semibold text-slate-700">
+                    {c}
+                  </th>
                 ))}
-              </ul>
-            </div>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {(activeMatrixTab === 'transfer'
+                ? output.config.transferAssumptionMatrix
+                : output.config.attributionConfusionMatrix
+              ).map((row, rIdx) => (
+                <tr key={SHORT_CLUSTERS[rIdx]}>
+                  <td className="py-1.5 pr-3 font-mono font-semibold text-slate-700">
+                    {SHORT_CLUSTERS[rIdx]}
+                  </td>
+                  {row.map((val, cIdx) => (
+                    <td key={cIdx} className="px-1 py-1 text-center">
+                      <input
+                        type="number"
+                        step={0.05}
+                        min={activeMatrixTab === 'attribution' ? 0 : -1}
+                        max={1}
+                        aria-label={`${activeMatrixTab} row ${SHORT_CLUSTERS[rIdx]} col ${SHORT_CLUSTERS[cIdx]}`}
+                        value={val}
+                        onChange={(e) =>
+                          updateMatrixCell(
+                            activeMatrixTab === 'transfer'
+                              ? 'transferAssumptionMatrix'
+                              : 'attributionConfusionMatrix',
+                            rIdx,
+                            cIdx,
+                            Number(e.target.value),
+                          )
+                        }
+                        className={`w-16 rounded border px-1.5 py-1 text-right font-mono text-[11px] tabular-nums ${
+                          rIdx === cIdx
+                            ? 'border-blue-300 bg-blue-50/40 font-semibold'
+                            : val < 0
+                              ? 'border-amber-300 bg-amber-50/40'
+                              : 'border-slate-200 bg-white'
+                        }`}
+                      />
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      {/* Hypothetical Outcomes Chart & Full Readable Decomposition Table */}
+      <section className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+        <div className="rounded-xl border border-slate-200 bg-white p-5 lg:col-span-5">
+          <h3 className="text-base font-semibold text-slate-900">
+            Hypothetical Cluster Outcomes (Illustrative)
+          </h3>
+          <p className="text-xs text-slate-500">
+            Attribution-adjusted targeted vs uniform outcome across FC_01–FC_08.
+          </p>
+          <div className="mt-4 h-72 w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={output.clusterResults} margin={{ top: 8, right: 8, left: -16, bottom: 0 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
+                <XAxis dataKey="clusterShort" tick={{ fontSize: 11, fill: '#475569' }} />
+                <YAxis tick={{ fontSize: 11, fill: '#475569' }} />
+                <ReferenceLine y={0} stroke="#64748B" />
+                <Tooltip />
+                <Legend wrapperStyle={{ fontSize: '12px' }} />
+                <Bar
+                  dataKey="targetedAttributionAdjustedGain"
+                  name="Targeted (Illustrative)"
+                  fill="#2563EB"
+                  radius={[4, 4, 0, 0]}
+                />
+                <Bar
+                  dataKey="uniformAttributionAdjustedGain"
+                  name="Uniform (Illustrative)"
+                  fill="#0D9488"
+                  radius={[4, 4, 0, 0]}
+                />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+
+        <div className="rounded-xl border border-slate-200 bg-white p-5 lg:col-span-7">
+          <h3 className="text-base font-semibold text-slate-900">
+            Reproducible Outcome Decomposition Table
+          </h3>
+          <p className="text-xs text-slate-500">
+            Complete numeric breakdown (within-cluster, positive cross-cluster, negative transfer, and policy delta).
+          </p>
+          <div className="mt-4 overflow-x-auto">
+            <table className="w-full text-left text-xs tabular-nums">
+              <thead>
+                <tr className="border-b border-slate-200 text-slate-500">
+                  <th className="py-2 pr-3 font-medium">Cluster</th>
+                  <th className="py-2 pr-3 font-medium">Within</th>
+                  <th className="py-2 pr-3 font-medium">Cross (+)</th>
+                  <th className="py-2 pr-3 font-medium">Negative (−)</th>
+                  <th className="py-2 pr-3 font-medium">Targeted Net</th>
+                  <th className="py-2 pr-3 font-medium">Uniform Net</th>
+                  <th className="py-2 font-medium">FT − UC</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 font-mono">
+                {output.clusterResults.map((row) => (
+                  <tr key={row.clusterId}>
+                    <td className="py-2 pr-3 font-semibold text-slate-900">{row.clusterShort}</td>
+                    <td className="py-2 pr-3">{row.withinClusterContribution.toFixed(3)}</td>
+                    <td className="py-2 pr-3 text-emerald-700">
+                      +{row.crossClusterContribution.toFixed(3)}
+                    </td>
+                    <td className="py-2 pr-3 text-amber-700">
+                      {row.negativeTransferContribution.toFixed(3)}
+                    </td>
+                    <td className="py-2 pr-3 font-semibold text-blue-700">
+                      {row.targetedAttributionAdjustedGain.toFixed(3)}
+                    </td>
+                    <td className="py-2 pr-3 font-semibold text-teal-700">
+                      {row.uniformAttributionAdjustedGain.toFixed(3)}
+                    </td>
+                    <td className="py-2 font-semibold text-slate-900">
+                      {row.policyDelta >= 0 ? '+' : ''}
+                      {row.policyDelta.toFixed(3)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         </div>
       </section>
