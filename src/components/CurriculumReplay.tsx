@@ -19,7 +19,7 @@ import {
   Legend,
 } from 'recharts';
 import {
-  createEmptyLedger,
+  createEmptyAcceptedCounts,
   exportReplayAsCsv,
   runPolicyComparisonReplay,
 } from '../policies/replay';
@@ -27,7 +27,7 @@ import { CLUSTERS } from '../protocol/clusters';
 import { CANONICAL_SUBTYPE_IDS } from '../protocol/subtypes';
 import {
   ClusterId,
-  LedgerState,
+  PersistedAcceptedCounts,
   ReplayBudgetMode,
   SubtypeId,
   TargetedSelectionTrace,
@@ -51,7 +51,9 @@ export const CurriculumReplay: React.FC = () => {
   const [budgetMode, setBudgetMode] = useState<ReplayBudgetMode>('candidate_attempts');
   const [budgetTarget, setBudgetTarget] = useState<number>(36);
   const [seed, setSeed] = useState<number>(2026);
-  const [initialLedger, setInitialLedger] = useState<LedgerState>(() => createEmptyLedger());
+  const [initialAcceptedCounts, setInitialAcceptedCounts] = useState<PersistedAcceptedCounts>(() =>
+    createEmptyAcceptedCounts(),
+  );
   const [showLedgerEditor, setShowLedgerEditor] = useState<boolean>(false);
 
   const [currentStepIdx, setCurrentStepIdx] = useState<number>(0);
@@ -64,9 +66,9 @@ export const CurriculumReplay: React.FC = () => {
         budgetMode,
         budgetTarget,
         seed,
-        initialLedger,
+        initialAcceptedCounts,
       }),
-    [targetCluster, budgetMode, budgetTarget, seed, initialLedger],
+    [targetCluster, budgetMode, budgetTarget, seed, initialAcceptedCounts],
   );
 
   const maxSteps = Math.max(
@@ -107,30 +109,18 @@ export const CurriculumReplay: React.FC = () => {
   const subtypeChartData = useMemo(() => {
     return CANONICAL_SUBTYPE_IDS.map((s) => ({
       subtype: `Type ${s}`,
-      ftAccepted: ftStep ? ftStep.ledgerAfter[s].accepted : 0,
-      ucAccepted: ucStep ? ucStep.ledgerAfter[s].accepted : 0,
-      ftAttempts: ftStep ? ftStep.ledgerAfter[s].attempts : 0,
-      ucAttempts: ucStep ? ucStep.ledgerAfter[s].attempts : 0,
+      ftAccepted: ftStep ? ftStep.persistedAcceptedAfter[s] : 0,
+      ucAccepted: ucStep ? ucStep.persistedAcceptedAfter[s] : 0,
+      ftRunAttempts: ftStep ? ftStep.schedulerLocalAfter[s].attempts : 0,
+      ftRunApproved: ftStep ? ftStep.schedulerLocalAfter[s].approved : 0,
+      ucRunAttempts: ucStep ? ucStep.schedulerLocalAfter[s].attempts : 0,
+      ucRunApproved: ucStep ? ucStep.schedulerLocalAfter[s].approved : 0,
     }));
   }, [ftStep, ucStep]);
 
-  const updateInitialSubtype = (
-    sub: SubtypeId,
-    field: 'attempts' | 'accepted',
-    val: number,
-  ) => {
-    const safeVal = Math.max(0, Math.min(50, Math.floor(val)));
-    setInitialLedger((prev) => {
-      const next = { ...prev, [sub]: { ...prev[sub] } };
-      if (field === 'accepted') {
-        next[sub].accepted = safeVal;
-        if (next[sub].attempts < safeVal) next[sub].attempts = safeVal;
-      } else {
-        next[sub].attempts = safeVal;
-        if (next[sub].accepted > safeVal) next[sub].accepted = safeVal;
-      }
-      return next;
-    });
+  const updateInitialAccepted = (sub: SubtypeId, val: number) => {
+    const safeVal = Number.isFinite(val) ? Math.max(0, Math.min(50, Math.floor(val))) : 0;
+    setInitialAcceptedCounts((prev) => ({ ...prev, [sub]: safeVal }));
     setCurrentStepIdx(0);
     setIsPlaying(false);
   };
@@ -147,9 +137,9 @@ export const CurriculumReplay: React.FC = () => {
             Targeted Scheduler vs. Uniform Accepted-Count Round-Robin
           </h1>
           <p className="mt-1.5 text-sm leading-relaxed text-slate-600">
-            Reproduces targeted_generation.py (fixed target_cluster, least-accepted subtype stratum
-            intersected with compatible subtypes, never-attempted priority, w_s = 1 + 0.5 r_s) and
-            uniform_generation.py (round-robin indexed by accepted count).
+            Reproduces targeted_generation.py (fixed target_cluster, persisted SQLite accepted
+            counts, fresh in-memory scheduler counters per invocation, never-attempted priority, w_s =
+            1 + 0.5 r_s) and uniform_generation.py (round-robin indexed by accepted count).
           </p>
         </div>
 
@@ -299,20 +289,20 @@ export const CurriculumReplay: React.FC = () => {
             onClick={() => setShowLedgerEditor((v) => !v)}
             className="font-medium text-blue-700 hover:underline"
           >
-            {showLedgerEditor ? 'Hide Initial Ledger State' : 'Edit Initial Ledger State'}
+            {showLedgerEditor ? 'Hide Initial Persisted Accepted Counts' : 'Edit Initial Persisted Accepted Counts'}
           </button>
         </div>
 
         {showLedgerEditor && (
           <div className="rounded-lg border border-slate-200 bg-slate-50 p-4">
-            <div className="flex items-center justify-between gap-2 pb-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-3">
               <span className="text-xs font-semibold text-slate-900">
-                Initial Pre-Seeded Subtype Ledger (Applies to Both Policies)
+                Initial Persisted SQLite Accepted Counts (In-Memory Scheduler Counters Always Initialize at 0 Attempts / 0 Approved)
               </span>
               <button
                 type="button"
                 onClick={() => {
-                  setInitialLedger(createEmptyLedger());
+                  setInitialAcceptedCounts(createEmptyAcceptedCounts());
                   setCurrentStepIdx(0);
                 }}
                 className="text-xs font-medium text-slate-600 hover:text-slate-900"
@@ -325,28 +315,13 @@ export const CurriculumReplay: React.FC = () => {
                 <div key={sub} className="rounded border border-slate-200 bg-white p-2.5 text-xs">
                   <div className="font-mono font-semibold text-slate-900">Type {sub}</div>
                   <label className="mt-1.5 flex items-center justify-between text-[11px] text-slate-600">
-                    <span>Accepted</span>
+                    <span>Persisted Accepted</span>
                     <input
                       type="number"
                       min={0}
                       max={50}
-                      value={initialLedger[sub].accepted}
-                      onChange={(e) =>
-                        updateInitialSubtype(sub, 'accepted', Number(e.target.value))
-                      }
-                      className="w-14 rounded border border-slate-300 px-1.5 py-0.5 text-right font-mono"
-                    />
-                  </label>
-                  <label className="mt-1 flex items-center justify-between text-[11px] text-slate-600">
-                    <span>Attempts</span>
-                    <input
-                      type="number"
-                      min={0}
-                      max={50}
-                      value={initialLedger[sub].attempts}
-                      onChange={(e) =>
-                        updateInitialSubtype(sub, 'attempts', Number(e.target.value))
-                      }
+                      value={initialAcceptedCounts[sub]}
+                      onChange={(e) => updateInitialAccepted(sub, Number(e.target.value))}
                       className="w-14 rounded border border-slate-300 px-1.5 py-0.5 text-right font-mono"
                     />
                   </label>
@@ -461,7 +436,7 @@ export const CurriculumReplay: React.FC = () => {
               </div>
               <div className="rounded bg-slate-50 p-2.5">
                 <div className="text-slate-500">
-                  Min Accepted Stratum (min={ftDetail.minAcceptedCountOverall})
+                  Min Persisted Accepted (min={ftDetail.minAcceptedCountOverall})
                 </div>
                 <div className="mt-0.5 font-mono font-semibold text-slate-900">
                   {ftDetail.leastAcceptedStratum.join(', ')}
@@ -486,7 +461,7 @@ export const CurriculumReplay: React.FC = () => {
               <div>
                 <span className="font-semibold text-slate-900">Never-Attempted Priority: </span>
                 {ftDetail.prioritizedNeverAttempted
-                  ? `Yes — selected first never-attempted subtype (${ftDetail.neverAttemptedEligible.join(', ')})`
+                  ? `Yes — selected first never-attempted subtype in this run (${ftDetail.neverAttemptedEligible.join(', ')})`
                   : 'No never-attempted subtypes in eligible pool; weighted sampling applied.'}
               </div>
               <div className="font-mono text-[11px] text-slate-700">
@@ -497,6 +472,9 @@ export const CurriculumReplay: React.FC = () => {
                       `${s}: ${ftDetail.weightsBySubtype[s]} (r=${ftDetail.approvalRatesBySubtype[s]})`,
                   )
                   .join(' · ')}
+              </div>
+              <div className="font-mono text-[11px] text-slate-500">
+                Observed Probe Cluster: {ftStep.observedCluster ?? 'None (did not reach/fail probe)'}
               </div>
             </div>
 
@@ -542,7 +520,7 @@ export const CurriculumReplay: React.FC = () => {
 
             <div className="grid grid-cols-2 gap-2.5 text-xs">
               <div className="rounded bg-slate-50 p-2.5">
-                <div className="text-slate-500">Accepted Count Before Step</div>
+                <div className="text-slate-500">Persisted Accepted Total Before</div>
                 <div className="mt-0.5 font-mono font-semibold text-slate-900 tabular-nums">
                   {ucDetail.acceptedCountBefore}
                 </div>
@@ -571,8 +549,11 @@ export const CurriculumReplay: React.FC = () => {
               <div>
                 <span className="font-semibold text-slate-900">Accepted-Counter Rule: </span>
                 {ucStep.advancesAcceptedCounter
-                  ? 'Primary approval — accepted counter incremented by 1; next step advances round-robin.'
+                  ? 'Primary approval — persisted accepted counter incremented by 1; next step advances round-robin.'
                   : 'Non-primary outcome (rejected, auxiliary fallback, or infra failure) — accepted counter held constant.'}
+              </div>
+              <div className="font-mono text-[11px] text-slate-500">
+                Observed Probe Cluster: {ucStep.observedCluster ?? 'None (did not reach/fail probe)'}
               </div>
             </div>
 
@@ -604,10 +585,10 @@ export const CurriculumReplay: React.FC = () => {
       <section className="grid grid-cols-1 gap-6 lg:grid-cols-12">
         <div className="rounded-xl border border-slate-200 bg-white p-5 lg:col-span-6">
           <h3 className="text-base font-semibold text-slate-900">
-            Accepted Subtype Distribution (Primary Approvals)
+            Persisted Accepted Subtype Distribution
           </h3>
           <p className="text-xs text-slate-500">
-            Comparison of accepted counts across Types A–F at the current replay step.
+            Comparison of SQLite persisted accepted counts across Types A–F at the current replay step.
           </p>
           <div className="mt-4 h-64 w-full">
             <ResponsiveContainer width="100%" height="100%">
@@ -617,8 +598,8 @@ export const CurriculumReplay: React.FC = () => {
                 <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: '#475569' }} />
                 <Tooltip />
                 <Legend wrapperStyle={{ fontSize: '12px' }} />
-                <Bar dataKey="ftAccepted" name="Targeted Accepted" fill="#2563EB" radius={[4, 4, 0, 0]} />
-                <Bar dataKey="ucAccepted" name="Uniform Accepted" fill="#0D9488" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="ftAccepted" name="Targeted Persisted" fill="#2563EB" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="ucAccepted" name="Uniform Persisted" fill="#0D9488" radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -626,37 +607,41 @@ export const CurriculumReplay: React.FC = () => {
 
         <div className="rounded-xl border border-slate-200 bg-white p-5 lg:col-span-6">
           <h3 className="text-base font-semibold text-slate-900">
-            Side-by-Side Ledger Summary
+            Persisted Ledger vs. Current-Run Scheduler Counters
           </h3>
           <p className="text-xs text-slate-500">
-            Exact numerical breakdown accompanying the chart above.
+            Separates SQLite persisted accepted counts from fresh per-invocation attempts/approvals (used for r_s).
           </p>
           <div className="mt-4 overflow-x-auto">
             <table className="w-full text-left text-xs tabular-nums">
               <thead>
                 <tr className="border-b border-slate-200 text-slate-500">
                   <th className="py-2 pr-3 font-medium">Subtype</th>
-                  <th className="py-2 pr-3 font-medium text-blue-700">FT Accepted / Att</th>
-                  <th className="py-2 pr-3 font-medium text-teal-700">UC Accepted / Att</th>
-                  <th className="py-2 font-medium">FT Rate</th>
+                  <th className="py-2 pr-3 font-medium text-blue-700">FT Persisted</th>
+                  <th className="py-2 pr-3 font-medium text-blue-700">FT Run Appr/Att</th>
+                  <th className="py-2 pr-3 font-medium text-teal-700">UC Persisted</th>
+                  <th className="py-2 pr-3 font-medium text-teal-700">UC Run Appr/Att</th>
+                  <th className="py-2 font-medium">FT Run r_s</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 font-mono">
                 {subtypeChartData.map((row) => {
                   const rate =
-                    row.ftAttempts > 0
-                      ? ((row.ftAccepted / row.ftAttempts) * 100).toFixed(1)
+                    row.ftRunAttempts > 0
+                      ? `${((row.ftRunApproved / row.ftRunAttempts) * 100).toFixed(1)}%`
                       : '—';
                   return (
                     <tr key={row.subtype}>
                       <td className="py-2 pr-3 font-semibold text-slate-900">{row.subtype}</td>
+                      <td className="py-2 pr-3 text-slate-700">{row.ftAccepted}</td>
                       <td className="py-2 pr-3 text-slate-700">
-                        {row.ftAccepted} / {row.ftAttempts}
+                        {row.ftRunApproved} / {row.ftRunAttempts}
                       </td>
+                      <td className="py-2 pr-3 text-slate-700">{row.ucAccepted}</td>
                       <td className="py-2 pr-3 text-slate-700">
-                        {row.ucAccepted} / {row.ucAttempts}
+                        {row.ucRunApproved} / {row.ucRunAttempts}
                       </td>
-                      <td className="py-2 text-slate-700">{rate}%</td>
+                      <td className="py-2 text-slate-700">{rate}</td>
                     </tr>
                   );
                 })}

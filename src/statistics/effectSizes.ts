@@ -1,20 +1,21 @@
-export function mean(values: number[]): number {
-  if (values.length === 0) return 0;
+export function mean(values: number[]): number | null {
+  if (values.length === 0) return null;
   return values.reduce((a, b) => a + b, 0) / values.length;
 }
 
-export function sampleStandardDeviation(values: number[]): number {
-  if (values.length < 2) return 0;
+export function sampleStandardDeviation(values: number[]): number | null {
+  if (values.length < 2) return null;
   const m = mean(values);
+  if (m === null) return null;
   const sumSq = values.reduce((acc, v) => acc + (v - m) ** 2, 0);
   return Math.sqrt(sumSq / (values.length - 1));
 }
 
 /**
- * Bias-corrected Hedges' g standardized mean difference.
- * Returns null if either sample has < 2 observations or pooled SD is 0.
+ * Primary pre-registered standardized mean difference: Cohen's d.
+ * Returns null if either sample has < 2 observations or pooled variance is 0.
  */
-export function computeHedgesG(
+export function computeCohensD(
   treatment: number[],
   control: number[],
 ): number | null {
@@ -22,15 +23,31 @@ export function computeHedgesG(
   const n2 = control.length;
   if (n1 < 2 || n2 < 2) return null;
 
+  const m1 = mean(treatment);
+  const m2 = mean(control);
   const sd1 = sampleStandardDeviation(treatment);
   const sd2 = sampleStandardDeviation(control);
+  if (m1 === null || m2 === null || sd1 === null || sd2 === null) return null;
+
   const pooledVar =
     ((n1 - 1) * sd1 * sd1 + (n2 - 1) * sd2 * sd2) / (n1 + n2 - 2);
   if (pooledVar <= 0) return null;
 
   const pooledSd = Math.sqrt(pooledVar);
-  const d = (mean(treatment) - mean(control)) / pooledSd;
-  const df = n1 + n2 - 2;
+  return Number(((m1 - m2) / pooledSd).toFixed(4));
+}
+
+/**
+ * Small-sample bias-corrected Hedges' g (reported supplementary to Cohen's d).
+ * Returns null if either sample has < 2 observations or pooled variance is 0.
+ */
+export function computeHedgesG(
+  treatment: number[],
+  control: number[],
+): number | null {
+  const d = computeCohensD(treatment, control);
+  if (d === null) return null;
+  const df = treatment.length + control.length - 2;
   const correction = 1 - 3 / (4 * df - 1);
   return Number((d * correction).toFixed(4));
 }
@@ -110,14 +127,18 @@ export function welchTTest(
   const n2 = control.length;
   if (n1 < 2 || n2 < 2) return null;
 
+  const m1 = mean(treatment);
+  const m2 = mean(control);
   const s1 = sampleStandardDeviation(treatment);
   const s2 = sampleStandardDeviation(control);
+  if (m1 === null || m2 === null || s1 === null || s2 === null) return null;
+
   const v1 = (s1 * s1) / n1;
   const v2 = (s2 * s2) / n2;
   const seSq = v1 + v2;
   if (seSq <= 0) return null;
 
-  const t = (mean(treatment) - mean(control)) / Math.sqrt(seSq);
+  const t = (m1 - m2) / Math.sqrt(seSq);
   const df =
     (seSq * seSq) / ((v1 * v1) / (n1 - 1) + (v2 * v2) / (n2 - 1));
   const x = df / (df + t * t);

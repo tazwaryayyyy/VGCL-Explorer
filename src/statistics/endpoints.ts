@@ -5,6 +5,7 @@ import {
   EmpiricalRunV2,
 } from '../types/vgcl';
 import {
+  computeCohensD,
   computeHedgesG,
   holmBonferroniAdjust,
   mean,
@@ -12,43 +13,114 @@ import {
   welchTTest,
 } from './effectSizes';
 
+export function getAvailableEvaluationDatasets(run: EmpiricalRunV2): string[] {
+  const set = new Set<string>();
+  for (const b of run.baselineEvaluations) {
+    set.add(b.evaluationDataset.trim());
+  }
+  for (const o of run.observations) {
+    set.add(o.evaluationDataset.trim());
+  }
+  return Array.from(set);
+}
+
+export function getAvailableInterventionClusters(run: EmpiricalRunV2): ClusterId[] {
+  const set = new Set<ClusterId>();
+  for (const c of run.conditions) {
+    if (c.policy === 'failure_targeted' && c.targetCluster !== null) {
+      set.add(c.targetCluster);
+    }
+  }
+  return CANONICAL_CLUSTER_IDS.filter((id) => set.has(id));
+}
+
+function aggregateRatesBySeed(
+  observations: EmpiricalRunV2['observations'],
+): number[] {
+  const bySeed = new Map<number, { successes: number; trials: number }>();
+  for (const o of observations) {
+    const curr = bySeed.get(o.trainingSeed) ?? { successes: 0, trials: 0 };
+    curr.successes += o.successes;
+    curr.trials += o.trials;
+    bySeed.set(o.trainingSeed, curr);
+  }
+  return Array.from(bySeed.entries())
+    .sort(([a], [b]) => a - b)
+    .filter(([, counts]) => counts.trials > 0)
+    .map(([, counts]) => Number((counts.successes / counts.trials).toFixed(6)));
+}
+
+/**
+ * Computes dataset- and intervention-scoped statistical comparison across all 8 evaluation clusters.
+ * Never pools observations across distinct evaluationDatasets or distinct targeted interventions.
+ * Missing observations or baselines remain null rather than collapsing to 0.
+ */
 export function computeClusterStatistics(
   run: EmpiricalRunV2,
+  evaluationDataset?: string,
+  interventionCluster?: ClusterId,
 ): EmpiricalClusterStatisticalRow[] {
+  const availableDatasets = getAvailableEvaluationDatasets(run);
+  const availableInterventions = getAvailableInterventionClusters(run);
+
+  const selectedDataset = evaluationDataset ?? availableDatasets[0] ?? '';
+  const selectedIntervention =
+    interventionCluster ?? availableInterventions[0] ?? 'FC_01_MICRO_CORRECTNESS';
+
   const baselineByCluster = new Map<ClusterId, number>();
   for (const b of run.baselineEvaluations) {
-    baselineByCluster.set(b.evaluationCluster, b.successes / b.trials);
+    if (b.evaluationDataset.trim() === selectedDataset && b.trials > 0) {
+      baselineByCluster.set(b.evaluationCluster, b.successes / b.trials);
+    }
   }
 
-  const rawRows = CANONICAL_CLUSTER_IDS.map((clusterId) => {
-    const baselineRate = baselineByCluster.get(clusterId) ?? 0;
+  const rawRows = CANONICAL_CLUSTER_IDS.map((evalCluster) => {
+    const rawBaseline = baselineByCluster.get(evalCluster);
+    const baselineRate =
+      rawBaseline !== undefined ? Number(rawBaseline.toFixed(4)) : null;
 
-    const targetedSeedRates = run.observations
-      .filter(
+    const targetedSeedRates = aggregateRatesBySeed(
+      run.observations.filter(
         (o) =>
-          o.policy === 'failure_targeted' && o.evaluationCluster === clusterId,
-      )
-      .map((o) => Number((o.successes / o.trials).toFixed(4)));
+          o.policy === 'failure_targeted' &&
+          o.evaluationDataset.trim() === selectedDataset &&
+          o.interventionCluster === selectedIntervention &&
+          o.evaluationCluster === evalCluster,
+      ),
+    );
 
-    const uniformSeedRates = run.observations
-      .filter(
+    const uniformSeedRates = aggregateRatesBySeed(
+      run.observations.filter(
         (o) =>
-          o.policy === 'uniform_control' && o.evaluationCluster === clusterId,
-      )
-      .map((o) => Number((o.successes / o.trials).toFixed(4)));
+          o.policy === 'uniform_control' &&
+          o.evaluationDataset.trim() === selectedDataset &&
+          o.evaluationCluster === evalCluster,
+      ),
+    );
 
-    const targetedMean = Number(mean(targetedSeedRates).toFixed(4));
-    const targetedSd = Number(sampleStandardDeviation(targetedSeedRates).toFixed(4));
-    const uniformMean = Number(mean(uniformSeedRates).toFixed(4));
-    const uniformSd = Number(sampleStandardDeviation(uniformSeedRates).toFixed(4));
-    const absoluteDifference = Number((targetedMean - uniformMean).toFixed(4));
+    const tMeanRaw = mean(targetedSeedRates);
+    const tSdRaw = sampleStandardDeviation(targetedSeedRates);
+    const uMeanRaw = mean(uniformSeedRates);
+    const uSdRaw = sampleStandardDeviation(uniformSeedRates);
 
+    const targetedMean = tMeanRaw !== null ? Number(tMeanRaw.toFixed(4)) : null;
+    const targetedSd = tSdRaw !== null ? Number(tSdRaw.toFixed(4)) : null;
+    const uniformMean = uMeanRaw !== null ? Number(uMeanRaw.toFixed(4)) : null;
+    const uniformSd = uSdRaw !== null ? Number(uSdRaw.toFixed(4)) : null;
+    const absoluteDifference =
+      tMeanRaw !== null && uMeanRaw !== null
+        ? Number((tMeanRaw - uMeanRaw).toFixed(4))
+        : null;
+
+    const cohensD = computeCohensD(targetedSeedRates, uniformSeedRates);
     const hedgesG = computeHedgesG(targetedSeedRates, uniformSeedRates);
     const welch = welchTTest(targetedSeedRates, uniformSeedRates);
 
-    let inferenceStatus = 'Descriptive only (insufficient seeds)';
-    if (targetedSeedRates.length >= 2 && uniformSeedRates.length >= 2) {
-      if (welch === null) {
+    let inferenceStatus = 'Missing observations for scope';
+    if (targetedSeedRates.length > 0 || uniformSeedRates.length > 0) {
+      if (targetedSeedRates.length < 2 || uniformSeedRates.length < 2) {
+        inferenceStatus = `Descriptive only (n_FT=${targetedSeedRates.length}, n_UC=${uniformSeedRates.length}; >= 2 seeds required)`;
+      } else if (welch === null) {
         inferenceStatus = 'Zero variance across seeds';
       } else {
         inferenceStatus = `Welch df=${welch.df} (n_FT=${targetedSeedRates.length}, n_UC=${uniformSeedRates.length})`;
@@ -56,8 +128,10 @@ export function computeClusterStatistics(
     }
 
     return {
-      evaluationCluster: clusterId,
-      baselineRate: Number(baselineRate.toFixed(4)),
+      evaluationDataset: selectedDataset,
+      interventionCluster: selectedIntervention,
+      evaluationCluster: evalCluster,
+      baselineRate,
       targetedSeedRates,
       uniformSeedRates,
       targetedMean,
@@ -65,6 +139,7 @@ export function computeClusterStatistics(
       uniformMean,
       uniformSd,
       absoluteDifference,
+      cohensD,
       hedgesG,
       welchT: welch?.t ?? null,
       welchDf: welch?.df ?? null,
@@ -82,32 +157,42 @@ export function computeClusterStatistics(
 }
 
 /**
- * Computes the 8x8 empirical transfer matrix M[k, j] = P(Solve(E_j) | theta + dtheta(C_k)) - P(Solve(E_j) | theta)
- * from raw observation counts. Cells without intervention coverage on C_k remain null.
+ * Computes the 8x8 empirical transfer matrix M[k, j] = mean_seed(P(Solve(E_j) | C_k)) - P(Solve(E_j) | Base)
+ * strictly scoped to a single evaluationDataset. Unprobed interventions or missing baselines remain null.
  */
-export function computeEmpiricalTransferMatrix(run: EmpiricalRunV2): (number | null)[][] {
+export function computeEmpiricalTransferMatrix(
+  run: EmpiricalRunV2,
+  evaluationDataset?: string,
+): (number | null)[][] {
+  const availableDatasets = getAvailableEvaluationDatasets(run);
+  const selectedDataset = evaluationDataset ?? availableDatasets[0] ?? '';
+
   const baselineByCluster = new Map<ClusterId, number>();
   for (const b of run.baselineEvaluations) {
-    baselineByCluster.set(b.evaluationCluster, b.successes / b.trials);
+    if (b.evaluationDataset.trim() === selectedDataset && b.trials > 0) {
+      baselineByCluster.set(b.evaluationCluster, b.successes / b.trials);
+    }
   }
 
   return CANONICAL_CLUSTER_IDS.map((interventionCluster) =>
     CANONICAL_CLUSTER_IDS.map((evaluationCluster) => {
+      const baseRate = baselineByCluster.get(evaluationCluster);
+      if (baseRate === undefined) return null;
+
       const matching = run.observations.filter(
         (o) =>
           o.policy === 'failure_targeted' &&
+          o.evaluationDataset.trim() === selectedDataset &&
           o.interventionCluster === interventionCluster &&
           o.evaluationCluster === evaluationCluster,
       );
       if (matching.length === 0) return null;
 
-      const totalSuccesses = matching.reduce((s, o) => s + o.successes, 0);
-      const totalTrials = matching.reduce((s, o) => s + o.trials, 0);
-      if (totalTrials <= 0) return null;
+      const seedRates = aggregateRatesBySeed(matching);
+      const ftMean = mean(seedRates);
+      if (ftMean === null) return null;
 
-      const ftRate = totalSuccesses / totalTrials;
-      const baseRate = baselineByCluster.get(evaluationCluster) ?? 0;
-      return Number((ftRate - baseRate).toFixed(4));
+      return Number((ftMean - baseRate).toFixed(4));
     }),
   );
 }

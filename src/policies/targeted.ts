@@ -2,22 +2,22 @@ import { getCompatibleSubtypesForCluster } from '../protocol/compatibility';
 import { CANONICAL_SUBTYPE_IDS } from '../protocol/subtypes';
 import {
   ClusterId,
-  LedgerState,
+  PersistedAcceptedCounts,
+  SchedulerLocalState,
   SubtypeId,
   TargetedSelectionTrace,
 } from '../types/vgcl';
 
 /**
- * Reproduces the upstream targeted subtype scheduler from targeted_generation.py:
- * 1. Find minimum accepted count across all subtypes and collect the least-represented stratum.
- * 2. Intersect that stratum with compatible subtypes for targetCluster.
- * 3. If empty, fall back to the full compatible subtype set for targetCluster.
- * 4. Prioritize any eligible subtype never attempted in the current run.
- * 5. Otherwise sample with weights w_s = 1 + 0.5 * r_s, where r_s is observed approval rate.
+ * Reproduces upstream targeted_generation.py::SubtypeScheduler.select:
+ * - Persisted accepted counts determine the least-represented subtype stratum.
+ * - Fresh scheduler-local counters (initialized to 0 per invocation) determine
+ *   never-attempted priority and observed approval rate r_s = approved / attempts.
  */
 export function selectTargetedSubtype(
   targetCluster: ClusterId,
-  ledger: LedgerState,
+  persistedAccepted: PersistedAcceptedCounts,
+  schedulerLocal: SchedulerLocalState,
   rng: () => number,
 ): TargetedSelectionTrace {
   const compatibleSubtypes = getCompatibleSubtypesForCluster(targetCluster);
@@ -26,11 +26,11 @@ export function selectTargetedSubtype(
   }
 
   const minAcceptedCountOverall = Math.min(
-    ...CANONICAL_SUBTYPE_IDS.map((s) => ledger[s].accepted),
+    ...CANONICAL_SUBTYPE_IDS.map((s) => persistedAccepted[s]),
   );
 
   const leastAcceptedStratum = CANONICAL_SUBTYPE_IDS.filter(
-    (s) => ledger[s].accepted === minAcceptedCountOverall,
+    (s) => persistedAccepted[s] === minAcceptedCountOverall,
   );
 
   const stratumIntersection = leastAcceptedStratum.filter((s) =>
@@ -42,16 +42,18 @@ export function selectTargetedSubtype(
     ? compatibleSubtypes
     : stratumIntersection;
 
+  // Scheduler-local check: never attempted during the current invocation
   const neverAttemptedEligible = eligiblePool.filter(
-    (s) => ledger[s].attempts === 0,
+    (s) => schedulerLocal[s].attempts === 0,
   );
 
   const approvalRatesBySubtype: Partial<Record<SubtypeId, number>> = {};
   const weightsBySubtype: Partial<Record<SubtypeId, number>> = {};
 
   for (const s of eligiblePool) {
-    const stats = ledger[s];
-    const rate = stats.attempts > 0 ? stats.accepted / stats.attempts : 0;
+    const localStats = schedulerLocal[s];
+    const rate =
+      localStats.attempts > 0 ? localStats.approved / localStats.attempts : 0;
     approvalRatesBySubtype[s] = Number(rate.toFixed(4));
     weightsBySubtype[s] = Number((1 + 0.5 * rate).toFixed(4));
   }

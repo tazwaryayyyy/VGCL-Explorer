@@ -4,6 +4,13 @@ import tailwindcss from '@tailwindcss/vite';
 
 const strictLocal = process.env.VITE_STRICT_LOCAL === '1';
 
+const ALLOWED_PREVIEW_HOSTS = [
+  'localhost',
+  '127.0.0.1',
+  'ais-dev-u5stct6kim4v5vgekhu56k-899629569513.asia-east1.run.app',
+  'ais-pre-u5stct6kim4v5vgekhu56k-899629569513.asia-east1.run.app',
+];
+
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   server: strictLocal
@@ -12,11 +19,11 @@ export default defineConfig({
         port: 3000,
       }
     : {
-        // Port 3000 on 0.0.0.0 is required by the hosted preview environment;
-        // set VITE_STRICT_LOCAL=1 for strict localhost-only binding.
+        // Explicit preview host allowlist (no wildcard subdomain matching).
+        // Use `bun run dev:local` or VITE_STRICT_LOCAL=1 for strict localhost binding.
         host: '0.0.0.0',
         port: 3000,
-        allowedHosts: ['.run.app', 'localhost', '127.0.0.1'],
+        allowedHosts: ALLOWED_PREVIEW_HOSTS,
       },
   preview: {
     host: '127.0.0.1',

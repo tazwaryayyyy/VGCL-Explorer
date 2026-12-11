@@ -6,7 +6,7 @@ import {
   AlertTriangle,
   ArrowRight,
 } from 'lucide-react';
-import { CLUSTERS } from '../protocol/clusters';
+import { CLUSTERS, FAILURE_MAPPER_PRECEDENCE } from '../protocol/clusters';
 import {
   getCompatibleClustersForSubtype,
   getCompatibleSubtypesForCluster,
@@ -15,6 +15,7 @@ import {
 import { EXECUTION_ZONES, PIPELINE_STEPS } from '../protocol/pipeline';
 import {
   buildUpstreamSourceUrl,
+  formatSourceCitation,
   PROTOCOL_SNAPSHOT,
   PROVENANCE_STATUS_META,
 } from '../protocol/provenance';
@@ -26,7 +27,9 @@ type ProvenanceFilter = 'ALL' | 'Implemented' | 'Pre-registered' | 'Measured' | 
 export const ProtocolExplorer: React.FC = () => {
   const [selectedStepId, setSelectedStepId] = useState<string>(PIPELINE_STEPS[0].id);
   const [provenanceFilter, setProvenanceFilter] = useState<ProvenanceFilter>('ALL');
-  const [domainView, setDomainView] = useState<'matrix' | 'clusters' | 'subtypes'>('matrix');
+  const [domainView, setDomainView] = useState<
+    'matrix' | 'precedence' | 'clusters' | 'subtypes'
+  >('matrix');
 
   const visibleSteps = useMemo(() => {
     if (provenanceFilter === 'ALL') return PIPELINE_STEPS;
@@ -91,7 +94,7 @@ export const ProtocolExplorer: React.FC = () => {
               Execution Boundaries & Stage Flow
             </h2>
             <p className="text-xs text-slate-500">
-              Select any stage box (keyboard accessible) to inspect rules, thresholds, fallback isolation, and upstream source code.
+              Select any stage box (keyboard accessible) to inspect rules, thresholds, fallback isolation, and upstream source files.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-4 text-xs text-slate-600">
@@ -265,10 +268,7 @@ export const ProtocolExplorer: React.FC = () => {
                 rel="noreferrer"
                 className="inline-flex items-center gap-1.5 font-mono text-xs text-blue-700 hover:underline"
               >
-                <span>
-                  {activeStep.source.file}
-                  {activeStep.source.symbol ? `::${activeStep.source.symbol}` : ''}
-                </span>
+                <span>{formatSourceCitation(activeStep.source)}</span>
                 <ExternalLink className="h-3.5 w-3.5" />
               </a>
             </div>
@@ -341,7 +341,7 @@ export const ProtocolExplorer: React.FC = () => {
                     rel="noreferrer"
                     className="font-mono text-blue-700 hover:underline"
                   >
-                    {param.source.file}
+                    {formatSourceCitation(param.source)}
                   </a>
                 </div>
               </div>
@@ -369,22 +369,23 @@ export const ProtocolExplorer: React.FC = () => {
         </div>
       </section>
 
-      {/* Authoritative Taxonomies & Bidirectional Compatibility Matrix */}
+      {/* Authoritative Taxonomies, Precedence & Bidirectional Compatibility Matrix */}
       <section className="rounded-xl border border-slate-200 bg-white p-6">
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-4">
           <div>
             <h2 className="text-base font-semibold text-slate-900">
-              Canonical Taxonomies & Compatibility Matrix
+              Canonical Taxonomies, Classifier Precedence & Compatibility Matrix
             </h2>
             <p className="text-xs text-slate-500">
-              Pinned to targeted_generation.py::CLUSTER_SUBTYPE_COMPATIBILITY (no invented approval or fail rates).
+              Cluster definitions from failure_mapper.py (classify_failure); compatibility sets from targeted_generation.py (CLUSTER_SUBTYPE_COMPATIBILITY).
             </p>
           </div>
 
-          <div className="flex items-center gap-1 rounded-lg bg-slate-100 p-1">
+          <div className="flex flex-wrap items-center gap-1 rounded-lg bg-slate-100 p-1">
             {(
               [
                 { id: 'matrix', label: 'Bidirectional Matrix' },
+                { id: 'precedence', label: 'Classifier Precedence (1–8)' },
                 { id: 'clusters', label: 'Clusters (FC_01–FC_08)' },
                 { id: 'subtypes', label: 'Subtypes (Type A–F)' },
               ] as const
@@ -479,6 +480,45 @@ export const ProtocolExplorer: React.FC = () => {
           </div>
         )}
 
+        {domainView === 'precedence' && (
+          <div className="mt-5 overflow-x-auto">
+            <table className="w-full min-w-[760px] border-collapse text-left text-xs">
+              <thead>
+                <tr className="border-b border-slate-200 text-slate-500">
+                  <th className="py-2.5 pr-4 font-medium">Order</th>
+                  <th className="py-2.5 pr-4 font-medium">Failure Cluster</th>
+                  <th className="py-2.5 pr-4 font-medium">Observable Condition Checked</th>
+                  <th className="py-2.5 font-medium">Classifier Source</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {FAILURE_MAPPER_PRECEDENCE.map((cluster) => (
+                  <tr key={cluster.id}>
+                    <td className="py-2.5 pr-4 font-mono font-semibold text-blue-700 tabular-nums">
+                      #{cluster.classifierPrecedence}
+                    </td>
+                    <td className="py-2.5 pr-4">
+                      <div className="font-mono font-semibold text-slate-900">{cluster.id}</div>
+                      <div className="text-[11px] text-slate-500">{cluster.name}</div>
+                    </td>
+                    <td className="py-2.5 pr-4 text-slate-700">{cluster.observableCondition}</td>
+                    <td className="py-2.5 font-mono text-[11px]">
+                      <a
+                        href={buildUpstreamSourceUrl(cluster.source)}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-blue-700 hover:underline"
+                      >
+                        {formatSourceCitation(cluster.source)}
+                      </a>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+
         {domainView === 'clusters' && (
           <div className="mt-5 grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
             {CLUSTERS.map((cluster) => (
@@ -487,7 +527,9 @@ export const ProtocolExplorer: React.FC = () => {
                 className="rounded-lg border border-slate-200 bg-slate-50/70 p-4"
               >
                 <div className="flex items-center justify-between text-[11px]">
-                  <span className="font-mono font-semibold text-blue-700">{cluster.shortCode}</span>
+                  <span className="font-mono font-semibold text-blue-700">
+                    {cluster.shortCode} · Precedence #{cluster.classifierPrecedence}
+                  </span>
                   <span className="text-slate-500">{cluster.provenanceStatus}</span>
                 </div>
                 <h3 className="mt-1 font-mono text-xs font-semibold text-slate-900">
@@ -497,8 +539,28 @@ export const ProtocolExplorer: React.FC = () => {
                 <p className="mt-1.5 text-xs leading-relaxed text-slate-600">
                   {cluster.observableSymptom}
                 </p>
-                <div className="mt-3 border-t border-slate-200 pt-2 font-mono text-[11px] text-slate-600">
-                  Subtypes: {cluster.compatibleSubtypes.join(', ')}
+                <div className="mt-3 space-y-1 border-t border-slate-200 pt-2 font-mono text-[11px] text-slate-600">
+                  <div>Subtypes: {cluster.compatibleSubtypes.join(', ')}</div>
+                  <div>
+                    <a
+                      href={buildUpstreamSourceUrl(cluster.source)}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-blue-700 hover:underline"
+                    >
+                      Def: {formatSourceCitation(cluster.source)}
+                    </a>
+                  </div>
+                  <div>
+                    <a
+                      href={buildUpstreamSourceUrl(cluster.compatibilitySource)}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-blue-700 hover:underline"
+                    >
+                      Map: {formatSourceCitation(cluster.compatibilitySource)}
+                    </a>
+                  </div>
                 </div>
               </div>
             ))}
@@ -520,8 +582,18 @@ export const ProtocolExplorer: React.FC = () => {
                 <p className="mt-1.5 text-xs leading-relaxed text-slate-600">
                   {sub.domainSummary}
                 </p>
-                <div className="mt-3 border-t border-slate-200 pt-2 font-mono text-[11px] text-slate-600">
-                  Clusters: {sub.compatibleClusters.map((c) => c.slice(0, 5)).join(', ')}
+                <div className="mt-3 space-y-1 border-t border-slate-200 pt-2 font-mono text-[11px] text-slate-600">
+                  <div>Clusters: {sub.compatibleClusters.map((c) => c.slice(0, 5)).join(', ')}</div>
+                  <div>
+                    <a
+                      href={buildUpstreamSourceUrl(sub.source)}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-blue-700 hover:underline"
+                    >
+                      {formatSourceCitation(sub.source)}
+                    </a>
+                  </div>
                 </div>
               </div>
             ))}

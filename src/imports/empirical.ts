@@ -74,35 +74,49 @@ export function validateEmpiricalV2Payload(
   const data = parsed as EmpiricalRunV2;
   const semanticErrors: string[] = [];
 
-  // 1. Verify baselineEvaluations cover all 8 clusters without duplicates
-  const seenBaseClusters = new Set<string>();
+  // 1. Verify baselineEvaluations: unique (evaluationDataset, evaluationCluster) and complete 8-cluster coverage per dataset
+  const baselineByDataset = new Map<string, Set<string>>();
   for (const row of data.baselineEvaluations) {
-    if (seenBaseClusters.has(row.evaluationCluster)) {
+    const dataset = row.evaluationDataset.trim();
+    if (!dataset) {
+      semanticErrors.push('Baseline evaluationDataset must not be blank.');
+      continue;
+    }
+    let seenClusters = baselineByDataset.get(dataset);
+    if (!seenClusters) {
+      seenClusters = new Set<string>();
+      baselineByDataset.set(dataset, seenClusters);
+    }
+    if (seenClusters.has(row.evaluationCluster)) {
       semanticErrors.push(
-        `Duplicate baseline evaluation cluster: ${row.evaluationCluster}.`,
+        `Duplicate baseline evaluation for (${dataset}, ${row.evaluationCluster}).`,
       );
     }
-    seenBaseClusters.add(row.evaluationCluster);
+    seenClusters.add(row.evaluationCluster);
+
     if (!Number.isFinite(row.successes) || !Number.isFinite(row.trials)) {
       semanticErrors.push(
-        `Non-finite baseline count in ${row.evaluationCluster}.`,
+        `Non-finite baseline count in (${dataset}, ${row.evaluationCluster}).`,
       );
     }
     if (row.successes > row.trials) {
       semanticErrors.push(
-        `Baseline successes (${row.successes}) exceed trials (${row.trials}) in ${row.evaluationCluster}.`,
-      );
-    }
-  }
-  for (const requiredCluster of CANONICAL_CLUSTER_IDS) {
-    if (!seenBaseClusters.has(requiredCluster)) {
-      semanticErrors.push(
-        `Missing baseline evaluation for canonical cluster ${requiredCluster}.`,
+        `Baseline successes (${row.successes}) exceed trials (${row.trials}) in (${dataset}, ${row.evaluationCluster}).`,
       );
     }
   }
 
-  // 2. Verify conditions have both policies, non-duplicate (policy, trainingSeed, targetCluster), valid approvals
+  for (const [dataset, clusters] of baselineByDataset.entries()) {
+    for (const requiredCluster of CANONICAL_CLUSTER_IDS) {
+      if (!clusters.has(requiredCluster)) {
+        semanticErrors.push(
+          `Dataset "${dataset}" missing baseline evaluation for canonical cluster ${requiredCluster}.`,
+        );
+      }
+    }
+  }
+
+  // 2. Verify conditions: both policies present, unique conditionId and (policy, trainingSeed, targetCluster), valid approvals
   const conditionMap = new Map<string, (typeof data.conditions)[number]>();
   const seenSeedArm = new Set<string>();
   let hasTargeted = false;
@@ -151,9 +165,17 @@ export function validateEmpiricalV2Payload(
     );
   }
 
-  // 3. Verify observations reference valid conditions, reject duplicates, check bounds
+  // 3. Verify observations: valid condition reference, unique keys, bounds, baseline dataset match, and full cluster coverage
   const seenObsKeys = new Set<string>();
+  const observedDatasets = new Set<string>();
   for (const obs of data.observations) {
+    const dataset = obs.evaluationDataset.trim();
+    if (!dataset) {
+      semanticErrors.push(`Observation for ${obs.conditionId} has blank evaluationDataset.`);
+      continue;
+    }
+    observedDatasets.add(dataset);
+
     const cond = conditionMap.get(obs.conditionId);
     if (!cond) {
       semanticErrors.push(
@@ -181,20 +203,71 @@ export function validateEmpiricalV2Payload(
       );
     }
 
-    const obsKey = `${obs.conditionId}::${obs.evaluationCluster}::${obs.evaluationDataset}`;
+    const obsKey = `${obs.conditionId}::${obs.evaluationCluster}::${dataset}`;
     if (seenObsKeys.has(obsKey)) {
       semanticErrors.push(
-        `Duplicate observation for ${obs.conditionId} on ${obs.evaluationCluster} (${obs.evaluationDataset}).`,
+        `Duplicate observation for ${obs.conditionId} on ${obs.evaluationCluster} (${dataset}).`,
       );
     }
     seenObsKeys.add(obsKey);
   }
 
-  // 4. Reject non-finite stage budget values
-  for (const entry of data.stageBudgets) {
-    if (entry.value !== null && !Number.isFinite(entry.value)) {
+  for (const dataset of observedDatasets) {
+    if (!baselineByDataset.has(dataset)) {
       semanticErrors.push(
-        `Non-finite stage budget value for ${entry.stage}/${entry.metricName}.`,
+        `Observations reference evaluationDataset "${dataset}" without corresponding baselineEvaluations.`,
+      );
+    }
+    for (const cond of data.conditions) {
+      for (const cluster of CANONICAL_CLUSTER_IDS) {
+        const expectedKey = `${cond.conditionId}::${cluster}::${dataset}`;
+        if (!seenObsKeys.has(expectedKey)) {
+          semanticErrors.push(
+            `Incomplete coverage: missing observation for condition "${cond.conditionId}", cluster ${cluster}, dataset "${dataset}".`,
+          );
+        }
+      }
+    }
+  }
+
+  // 4. Verify stageBudgets: finite >= 0, status/null consistency, no duplicates, unit consistency across arms
+  const seenBudgetKeys = new Set<string>();
+  const unitByStageMetric = new Map<string, string>();
+
+  for (const entry of data.stageBudgets) {
+    const budgetKey = `${entry.stage}::${entry.condition}::${entry.metricName.trim()}`;
+    if (seenBudgetKeys.has(budgetKey)) {
+      semanticErrors.push(
+        `Duplicate stage budget entry for (${entry.stage}, ${entry.condition}, ${entry.metricName}).`,
+      );
+    }
+    seenBudgetKeys.add(budgetKey);
+
+    if (entry.value !== null) {
+      if (!Number.isFinite(entry.value) || entry.value < 0) {
+        semanticErrors.push(
+          `Stage budget value for ${entry.stage}/${entry.metricName} (${entry.condition}) must be finite and >= 0.`,
+        );
+      }
+      if (entry.status === 'Not recorded') {
+        semanticErrors.push(
+          `Stage budget ${entry.stage}/${entry.metricName} (${entry.condition}) has status "Not recorded" but non-null value (${entry.value}).`,
+        );
+      }
+    } else if (entry.status !== 'Not recorded') {
+      semanticErrors.push(
+        `Stage budget ${entry.stage}/${entry.metricName} (${entry.condition}) has status "${entry.status}" but null value.`,
+      );
+    }
+
+    const metricKey = `${entry.stage}::${entry.metricName.trim().toLowerCase()}`;
+    const trimmedUnit = entry.unit.trim();
+    const existingUnit = unitByStageMetric.get(metricKey);
+    if (existingUnit === undefined) {
+      unitByStageMetric.set(metricKey, trimmedUnit);
+    } else if (existingUnit !== trimmedUnit) {
+      semanticErrors.push(
+        `Unit mismatch for ${entry.stage}/${entry.metricName}: "${existingUnit}" vs "${trimmedUnit}".`,
       );
     }
   }

@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Upload,
   AlertCircle,
@@ -15,8 +15,10 @@ import { buildStatisticalAudit } from '../statistics/audit';
 import {
   computeClusterStatistics,
   computeEmpiricalTransferMatrix,
+  getAvailableEvaluationDatasets,
+  getAvailableInterventionClusters,
 } from '../statistics/endpoints';
-import { EmpiricalRunV2, ProvenanceVerificationState } from '../types/vgcl';
+import { ClusterId, EmpiricalRunV2, ProvenanceVerificationState } from '../types/vgcl';
 
 interface EmpiricalResultsProps {
   loadedRun: EmpiricalRunV2 | null;
@@ -33,10 +35,53 @@ export const EmpiricalResults: React.FC<EmpiricalResultsProps> = ({
   const [errors, setErrors] = useState<string[]>([]);
   const [provenance, setProvenance] = useState<ProvenanceVerificationState | null>(null);
 
+  const availableDatasets = useMemo(
+    () => (loadedRun ? getAvailableEvaluationDatasets(loadedRun) : []),
+    [loadedRun],
+  );
+  const availableInterventions = useMemo(
+    () => (loadedRun ? getAvailableInterventionClusters(loadedRun) : []),
+    [loadedRun],
+  );
+
+  const [selectedDataset, setSelectedDataset] = useState<string>('');
+  const [selectedIntervention, setSelectedIntervention] = useState<ClusterId>(
+    'FC_01_MICRO_CORRECTNESS',
+  );
+
+  useEffect(() => {
+    if (!loadedRun) return;
+    if (availableDatasets.length > 0 && !availableDatasets.includes(selectedDataset)) {
+      setSelectedDataset(availableDatasets[0]);
+    }
+    if (
+      availableInterventions.length > 0 &&
+      !availableInterventions.includes(selectedIntervention)
+    ) {
+      setSelectedIntervention(availableInterventions[0]);
+    }
+  }, [
+    loadedRun,
+    availableDatasets,
+    availableInterventions,
+    selectedDataset,
+    selectedIntervention,
+  ]);
+
+  const activeDataset = availableDatasets.includes(selectedDataset)
+    ? selectedDataset
+    : availableDatasets[0] ?? '';
+  const activeIntervention = availableInterventions.includes(selectedIntervention)
+    ? selectedIntervention
+    : availableInterventions[0] ?? 'FC_01_MICRO_CORRECTNESS';
+
   const handleImport = (raw: string, byteLength?: number, fixtureFlag = false) => {
     const res = validateEmpiricalV2Payload(raw, byteLength);
     setProvenance(res.provenanceState);
     if (!res.valid || !res.data) {
+      // Clear any previously loaded run so stale numbers never persist beneath a failed import.
+      onRunChange(null);
+      setIsFixturePreview(false);
       setErrors(res.errors);
       return;
     }
@@ -55,16 +100,22 @@ export const EmpiricalResults: React.FC<EmpiricalResultsProps> = ({
   };
 
   const clusterStats = useMemo(
-    () => (loadedRun ? computeClusterStatistics(loadedRun) : []),
-    [loadedRun],
+    () =>
+      loadedRun
+        ? computeClusterStatistics(loadedRun, activeDataset, activeIntervention)
+        : [],
+    [loadedRun, activeDataset, activeIntervention],
   );
   const transferMatrix = useMemo(
-    () => (loadedRun ? computeEmpiricalTransferMatrix(loadedRun) : []),
-    [loadedRun],
+    () => (loadedRun ? computeEmpiricalTransferMatrix(loadedRun, activeDataset) : []),
+    [loadedRun, activeDataset],
   );
   const auditReport = useMemo(
-    () => (loadedRun ? buildStatisticalAudit(loadedRun) : null),
-    [loadedRun],
+    () =>
+      loadedRun
+        ? buildStatisticalAudit(loadedRun, activeDataset, activeIntervention)
+        : null,
+    [loadedRun, activeDataset, activeIntervention],
   );
 
   return (
@@ -78,11 +129,20 @@ export const EmpiricalResults: React.FC<EmpiricalResultsProps> = ({
           Empirical Experiment Validator & Statistical Analysis
         </h1>
         <p className="mt-1.5 max-w-3xl text-sm leading-relaxed text-slate-600">
-          Imports completed experimental exports with per-seed observations, full 8×8
-          intervention-by-evaluation matrices, Welch’s t-tests, and Holm-Bonferroni correction.
-          Local JSON validation never treats user-supplied metadata as cryptographic proof.
+          Imports completed experimental exports with per-seed observations scoped by benchmark
+          dataset and intervention cluster, Cohen’s d (primary) and Hedges’ g (supplementary),
+          Welch’s t-tests, and Holm-Bonferroni correction. Local JSON validation never treats
+          user-supplied metadata as cryptographic proof.
         </p>
       </section>
+
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept=".json,application/json"
+        onChange={handleFileUpload}
+        className="hidden"
+      />
 
       {!loadedRun ? (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
@@ -105,18 +165,11 @@ export const EmpiricalResults: React.FC<EmpiricalResultsProps> = ({
             <div className="rounded-lg border border-slate-200 bg-slate-50 p-4 text-xs text-slate-700 space-y-1.5">
               <div className="font-semibold text-slate-900">vgcl.empirical.v2 Requirements</div>
               <div>• Full experiment identity (7–40 hex commit SHA, base model, tokenizer, policy hash)</div>
-              <div>• Treatment & control conditions with seed-level observations (successes ≤ trials)</div>
-              <div>• All 8 baseline evaluations (FC_01–FC_08) and stage-level resource entries</div>
+              <div>• Treatment & control conditions with complete 8-cluster dataset coverage (successes ≤ trials)</div>
+              <div>• Dataset-specific baseline evaluations (FC_01–FC_08) and consistent stage budget units</div>
             </div>
 
             <div className="flex flex-wrap items-center gap-3 pt-1">
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept=".json,application/json"
-                onChange={handleFileUpload}
-                className="hidden"
-              />
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
@@ -209,18 +262,28 @@ export const EmpiricalResults: React.FC<EmpiricalResultsProps> = ({
                 <h2 className="text-sm font-semibold text-slate-900">
                   Three-Tier Provenance Verification Status
                 </h2>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onRunChange(null);
-                    setIsFixturePreview(false);
-                    setProvenance(null);
-                  }}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                  <span>Unload Export</span>
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                  >
+                    <Upload className="h-3.5 w-3.5" />
+                    <span>Import Another (.json)</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onRunChange(null);
+                      setIsFixturePreview(false);
+                      setProvenance(null);
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    <span>Unload Export</span>
+                  </button>
+                </div>
               </div>
 
               <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-3">
@@ -240,7 +303,7 @@ export const EmpiricalResults: React.FC<EmpiricalResultsProps> = ({
                     <span>2. Consistent & Provenance Supplied</span>
                   </div>
                   <p className="mt-1 text-slate-600">
-                    Identity fields, seed mapping, and count bounds passed local audit.
+                    Identity fields, dataset coverage, and count bounds passed local audit.
                   </p>
                 </div>
 
@@ -255,10 +318,10 @@ export const EmpiricalResults: React.FC<EmpiricalResultsProps> = ({
             </section>
           )}
 
-          {/* Experiment Identity */}
-          <section className="rounded-xl border border-slate-200 bg-white p-5">
-            <h2 className="text-sm font-semibold text-slate-900">Experiment Identity</h2>
-            <div className="mt-3 grid grid-cols-1 gap-3 text-xs sm:grid-cols-2 lg:grid-cols-4">
+          {/* Experiment Identity & Endpoint Scope */}
+          <section className="rounded-xl border border-slate-200 bg-white p-5 space-y-4">
+            <h2 className="text-sm font-semibold text-slate-900">Experiment Identity & Comparison Scope</h2>
+            <div className="grid grid-cols-1 gap-3 text-xs sm:grid-cols-2 lg:grid-cols-4">
               <div>
                 <div className="text-slate-500">Run ID</div>
                 <div className="font-mono font-semibold text-slate-900">
@@ -285,28 +348,61 @@ export const EmpiricalResults: React.FC<EmpiricalResultsProps> = ({
                 </div>
               </div>
             </div>
+
+            <div className="grid grid-cols-1 gap-4 border-t border-slate-200 pt-4 sm:grid-cols-2">
+              <label className="block text-xs">
+                <span className="font-medium text-slate-700">Evaluation Dataset Scope</span>
+                <select
+                  value={activeDataset}
+                  onChange={(e) => setSelectedDataset(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-mono text-xs text-slate-900"
+                >
+                  {availableDatasets.map((ds) => (
+                    <option key={ds} value={ds}>
+                      {ds}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="block text-xs">
+                <span className="font-medium text-slate-700">Targeted Intervention Cluster Scope</span>
+                <select
+                  value={activeIntervention}
+                  onChange={(e) => setSelectedIntervention(e.target.value as ClusterId)}
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-mono text-xs text-slate-900"
+                >
+                  {availableInterventions.map((cl) => (
+                    <option key={cl} value={cl}>
+                      {cl}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
           </section>
 
           {/* Statistical Inference Table */}
           <section className="rounded-xl border border-slate-200 bg-white p-5">
             <div className="border-b border-slate-200 pb-3">
               <h2 className="text-base font-semibold text-slate-900">
-                Seed-Level Statistical Comparison (Welch’s t-Test & Holm-Bonferroni)
+                Seed-Level Statistical Comparison ({activeDataset} · {activeIntervention.slice(0, 5)} vs Uniform Control)
               </h2>
               <p className="text-xs text-slate-500">
-                Reports per-seed rates, arm means/SDs, absolute difference, Hedges’ g, Welch p-value, and Holm-adjusted p-value.
+                Reports baseline, arm means/SDs, absolute difference, primary Cohen’s d, supplementary Hedges’ g, Welch p-value, and Holm-adjusted p-value.
               </p>
             </div>
 
             <div className="mt-4 overflow-x-auto">
-              <table className="w-full min-w-[920px] text-left text-xs tabular-nums">
+              <table className="w-full min-w-[980px] text-left text-xs tabular-nums">
                 <thead>
                   <tr className="border-b border-slate-200 text-slate-500">
-                    <th className="py-2 pr-3 font-medium">Evaluation Cluster</th>
+                    <th className="py-2 pr-3 font-medium">Eval Cluster</th>
                     <th className="py-2 pr-3 font-medium">Baseline</th>
                     <th className="py-2 pr-3 font-medium text-blue-700">FT Mean (SD)</th>
                     <th className="py-2 pr-3 font-medium text-teal-700">UC Mean (SD)</th>
                     <th className="py-2 pr-3 font-medium">Abs Diff</th>
+                    <th className="py-2 pr-3 font-medium">Cohen d</th>
                     <th className="py-2 pr-3 font-medium">Hedges g</th>
                     <th className="py-2 pr-3 font-medium">Welch p</th>
                     <th className="py-2 pr-3 font-medium">Holm p</th>
@@ -319,18 +415,34 @@ export const EmpiricalResults: React.FC<EmpiricalResultsProps> = ({
                       <td className="py-2.5 pr-3 font-semibold text-slate-900">
                         {row.evaluationCluster.slice(0, 5)}
                       </td>
-                      <td className="py-2.5 pr-3">{(row.baselineRate * 100).toFixed(1)}%</td>
+                      <td className="py-2.5 pr-3">
+                        {row.baselineRate !== null
+                          ? `${(row.baselineRate * 100).toFixed(1)}%`
+                          : '—'}
+                      </td>
                       <td className="py-2.5 pr-3 text-blue-800">
-                        {(row.targetedMean * 100).toFixed(1)}% ({(row.targetedSd * 100).toFixed(2)})
+                        {row.targetedMean !== null
+                          ? `${(row.targetedMean * 100).toFixed(1)}% (${
+                              row.targetedSd !== null ? (row.targetedSd * 100).toFixed(2) : '—'
+                            })`
+                          : '—'}
                       </td>
                       <td className="py-2.5 pr-3 text-teal-800">
-                        {(row.uniformMean * 100).toFixed(1)}% ({(row.uniformSd * 100).toFixed(2)})
+                        {row.uniformMean !== null
+                          ? `${(row.uniformMean * 100).toFixed(1)}% (${
+                              row.uniformSd !== null ? (row.uniformSd * 100).toFixed(2) : '—'
+                            })`
+                          : '—'}
                       </td>
                       <td className="py-2.5 pr-3 font-semibold text-slate-900">
-                        {row.absoluteDifference >= 0 ? '+' : ''}
-                        {(row.absoluteDifference * 100).toFixed(2)} pp
+                        {row.absoluteDifference !== null
+                          ? `${row.absoluteDifference >= 0 ? '+' : ''}${(row.absoluteDifference * 100).toFixed(2)} pp`
+                          : '—'}
                       </td>
-                      <td className="py-2.5 pr-3">
+                      <td className="py-2.5 pr-3 font-semibold">
+                        {row.cohensD !== null ? row.cohensD.toFixed(2) : '—'}
+                      </td>
+                      <td className="py-2.5 pr-3 text-slate-600">
                         {row.hedgesG !== null ? row.hedgesG.toFixed(2) : '—'}
                       </td>
                       <td className="py-2.5 pr-3">
@@ -363,7 +475,7 @@ export const EmpiricalResults: React.FC<EmpiricalResultsProps> = ({
           {/* 8x8 Empirical Transfer Matrix M[k, j] */}
           <section className="rounded-xl border border-slate-200 bg-white p-5">
             <h2 className="text-base font-semibold text-slate-900">
-              Empirical Transfer Matrix M[k, j] = P(Solve(E_j) | C_k) − P(Solve(E_j) | Base)
+              Empirical Transfer Matrix ({activeDataset}) M[k, j] = mean_seed(P(Solve(E_j) | C_k)) − P(Solve(E_j) | Base)
             </h2>
             <p className="text-xs text-slate-500">
               Row = intervention cluster C_k · Column = evaluation cluster E_j. Unprobed interventions remain empty (—).

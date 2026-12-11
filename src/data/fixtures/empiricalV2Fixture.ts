@@ -132,7 +132,7 @@ export const EMPIRICAL_V2_SCHEMA_FIXTURE: EmpiricalRunV2 = {
       metricName: 'Candidate attempts',
       value: 120,
       unit: 'attempts',
-      status: 'Measured',
+      status: 'Illustrative',
       source: 'Schema Fixture',
     },
     {
@@ -141,7 +141,7 @@ export const EMPIRICAL_V2_SCHEMA_FIXTURE: EmpiricalRunV2 = {
       metricName: 'Candidate attempts',
       value: 120,
       unit: 'attempts',
-      status: 'Measured',
+      status: 'Illustrative',
       source: 'Schema Fixture',
     },
     {
@@ -150,7 +150,7 @@ export const EMPIRICAL_V2_SCHEMA_FIXTURE: EmpiricalRunV2 = {
       metricName: 'Probe inference count',
       value: 1020,
       unit: 'completions',
-      status: 'Measured',
+      status: 'Illustrative',
       source: 'Schema Fixture',
     },
     {
@@ -159,7 +159,7 @@ export const EMPIRICAL_V2_SCHEMA_FIXTURE: EmpiricalRunV2 = {
       metricName: 'Probe inference count',
       value: 990,
       unit: 'completions',
-      status: 'Measured',
+      status: 'Illustrative',
       source: 'Schema Fixture',
     },
     {
@@ -168,7 +168,7 @@ export const EMPIRICAL_V2_SCHEMA_FIXTURE: EmpiricalRunV2 = {
       metricName: 'Training tokens',
       value: 1500000,
       unit: 'tokens',
-      status: 'Measured',
+      status: 'Illustrative',
       source: 'Schema Fixture',
     },
     {
@@ -177,7 +177,7 @@ export const EMPIRICAL_V2_SCHEMA_FIXTURE: EmpiricalRunV2 = {
       metricName: 'Training tokens',
       value: 1500000,
       unit: 'tokens',
-      status: 'Measured',
+      status: 'Illustrative',
       source: 'Schema Fixture',
     },
     {
@@ -186,7 +186,7 @@ export const EMPIRICAL_V2_SCHEMA_FIXTURE: EmpiricalRunV2 = {
       metricName: 'Optimizer steps',
       value: 750,
       unit: 'steps',
-      status: 'Measured',
+      status: 'Illustrative',
       source: 'Schema Fixture',
     },
     {
@@ -195,7 +195,7 @@ export const EMPIRICAL_V2_SCHEMA_FIXTURE: EmpiricalRunV2 = {
       metricName: 'Optimizer steps',
       value: 750,
       unit: 'steps',
-      status: 'Measured',
+      status: 'Illustrative',
       source: 'Schema Fixture',
     },
     {
@@ -204,7 +204,7 @@ export const EMPIRICAL_V2_SCHEMA_FIXTURE: EmpiricalRunV2 = {
       metricName: 'Training GPU hours',
       value: 3.4,
       unit: 'GPU-hrs',
-      status: 'Measured',
+      status: 'Illustrative',
       source: 'Schema Fixture',
     },
     {
@@ -213,7 +213,7 @@ export const EMPIRICAL_V2_SCHEMA_FIXTURE: EmpiricalRunV2 = {
       metricName: 'Training GPU hours',
       value: 3.4,
       unit: 'GPU-hrs',
-      status: 'Measured',
+      status: 'Illustrative',
       source: 'Schema Fixture',
     },
   ],

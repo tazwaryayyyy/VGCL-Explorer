@@ -3,8 +3,15 @@ import { ProtocolSnapshot, ProvenanceStatus, SourceReference } from '../types/vg
 
 export const PROTOCOL_SNAPSHOT = snapshotJson as ProtocolSnapshot;
 
+/**
+ * Returns the plain pinned upstream file URL without inventing unsupported symbol line anchors.
+ */
 export function buildUpstreamSourceUrl(ref: SourceReference): string {
   return `https://github.com/${ref.repository}/blob/${ref.commit}/${ref.file}`;
+}
+
+export function formatSourceCitation(ref: SourceReference): string {
+  return ref.symbol ? `${ref.file} (${ref.symbol})` : ref.file;
 }
 
 export const PROVENANCE_STATUS_META: Record<

@@ -29,10 +29,13 @@ export interface ClusterSpec {
   id: ClusterId;
   shortCode: string;
   name: string;
+  classifierPrecedence: number;
+  observableCondition: string;
   observableSymptom: string;
   compatibleSubtypes: SubtypeId[];
   provenanceStatus: ProvenanceStatus;
   source: SourceReference;
+  compatibilitySource: SourceReference;
 }
 
 export interface SubtypeSpec {
@@ -96,14 +99,27 @@ export type CurriculumPolicy = 'failure_targeted' | 'uniform_control';
 
 export type ReplayBudgetMode = 'candidate_attempts' | 'primary_approvals';
 
-export interface SubtypeLedgerStats {
+/**
+ * Persisted experiment ledger tracks accepted counts per subtype (from SQLite ledger).
+ */
+export type PersistedAcceptedCounts = Record<SubtypeId, number>;
+
+/**
+ * Fresh scheduler invocation counters initialized to zero at the start of each run.
+ */
+export interface SchedulerSubtypeCounter {
   attempts: number;
-  accepted: number;
+  approved: number;
+}
+
+export type SchedulerLocalState = Record<SubtypeId, SchedulerSubtypeCounter>;
+
+export interface ReplayOutcomeTotals {
   rejected: number;
   fallbackAccepted: number;
 }
 
-export type LedgerState = Record<SubtypeId, SubtypeLedgerStats>;
+export type ReplayOutcomeTotalsBySubtype = Record<SubtypeId, ReplayOutcomeTotals>;
 
 export type CandidateAttemptOutcome =
   | 'primary_approved'
@@ -145,7 +161,9 @@ export interface ReplayStepRecord {
   observedCluster: ClusterId | null;
   advancesAcceptedCounter: boolean;
   selectionDetail: TargetedSelectionTrace | UniformSelectionTrace;
-  ledgerAfter: LedgerState;
+  persistedAcceptedAfter: PersistedAcceptedCounts;
+  schedulerLocalAfter: SchedulerLocalState;
+  outcomeTotalsAfter: ReplayOutcomeTotalsBySubtype;
   cumulativeAttempts: number;
   cumulativePrimaryApprovals: number;
   cumulativeAuxiliary: number;
@@ -158,7 +176,7 @@ export interface ReplayComparisonOutput {
   budgetTarget: number;
   seed: number;
   targetCluster: ClusterId;
-  initialLedger: LedgerState;
+  initialAcceptedCounts: PersistedAcceptedCounts;
   targetedSteps: ReplayStepRecord[];
   uniformSteps: ReplayStepRecord[];
   note: string;
@@ -174,7 +192,7 @@ export type BudgetStageId =
   | 'fine_tuning'
   | 'evaluation';
 
-export type MeasurementStatus = 'Measured' | 'Estimated' | 'Not recorded';
+export type MeasurementStatus = 'Measured' | 'Estimated' | 'Illustrative' | 'Not recorded';
 
 export interface StageBudgetMetric {
   id: string;
@@ -189,7 +207,12 @@ export interface StageBudgetMetric {
   assumptionNote?: string;
 }
 
-export type ParityVerdict = 'Matched' | 'Mismatched' | 'Not established';
+export type ParityVerdict =
+  | 'Measured match'
+  | 'Estimated match'
+  | 'Illustrative match'
+  | 'Mismatched'
+  | 'Not established';
 
 export interface ParityAxisReport {
   id: string;
@@ -198,16 +221,20 @@ export interface ParityAxisReport {
   uniformSummary: string;
   verdict: ParityVerdict;
   rationale: string;
+  toleranceRule: string;
 }
 
 export type ScenarioPresetId = 'neutral' | 'favourable' | 'adverse';
 
+export type ScenarioAllocationMode = 'single_target' | 'eight_run_suite';
+
 export interface ScenarioConfiguration {
   modelVersion: 'vgcl.scenario.v1';
   preset: ScenarioPresetId | 'custom';
-  seed: number;
-  targetedExposurePerCluster: number;
-  uniformExposurePerCluster: number;
+  allocationMode: ScenarioAllocationMode;
+  targetCluster: ClusterId;
+  targetedTotalBudget: number;
+  uniformTotalBudget: number;
   learningResponseSlope: number;
   learningSaturationScale: number;
   attributionConfusionMatrix: number[][]; // 8x8 row-stochastic A_ij = P(observed j | actual i)
@@ -217,6 +244,8 @@ export interface ScenarioConfiguration {
 export interface ScenarioClusterResult {
   clusterId: ClusterId;
   clusterShort: string;
+  targetedExposureAllocated: number;
+  uniformExposureAllocated: number;
   targetedRawGain: number;
   uniformRawGain: number;
   targetedAttributionAdjustedGain: number;
@@ -231,7 +260,12 @@ export interface ScenarioClusterResult {
 export interface ScenarioSimulationOutput {
   isIllustrative: true;
   config: ScenarioConfiguration;
+  budgetMatched: boolean;
+  budgetMismatchNote: string | null;
+  targetedExposureVector: number[];
+  uniformExposureVector: number[];
   equations: string[];
+  designNotes: string[];
   clusterResults: ScenarioClusterResult[];
   meanTargetedGain: number;
   meanUniformGain: number;
@@ -314,20 +348,23 @@ export interface EmpiricalRunV2 {
 export interface ProvenanceVerificationState {
   schemaValid: boolean;
   internallyConsistentAndSupplied: boolean;
-  provenanceAuthenticated: false; // Local browser validator cannot independently authenticate remote provenance
+  provenanceAuthenticated: false;
   authenticationNote: string;
 }
 
 export interface EmpiricalClusterStatisticalRow {
+  evaluationDataset: string;
+  interventionCluster: ClusterId;
   evaluationCluster: ClusterId;
-  baselineRate: number;
+  baselineRate: number | null;
   targetedSeedRates: number[];
   uniformSeedRates: number[];
-  targetedMean: number;
-  targetedSd: number;
-  uniformMean: number;
-  uniformSd: number;
-  absoluteDifference: number;
+  targetedMean: number | null;
+  targetedSd: number | null;
+  uniformMean: number | null;
+  uniformSd: number | null;
+  absoluteDifference: number | null;
+  cohensD: number | null;
   hedgesG: number | null;
   welchT: number | null;
   welchDf: number | null;

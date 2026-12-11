@@ -5,30 +5,65 @@ import {
   CandidateAttemptOutcome,
   ClusterId,
   CurriculumPolicy,
-  LedgerState,
+  PersistedAcceptedCounts,
   ReplayBudgetMode,
   ReplayComparisonOutput,
+  ReplayOutcomeTotalsBySubtype,
   ReplayStepRecord,
+  SchedulerLocalState,
   SubtypeId,
 } from '../types/vgcl';
 import { selectTargetedSubtype } from './targeted';
 import { selectUniformSubtype } from './uniform';
 
-export function createEmptyLedger(): LedgerState {
+export function createEmptyAcceptedCounts(): PersistedAcceptedCounts {
+  return { A: 0, B: 0, C: 0, D: 0, E: 0, F: 0 };
+}
+
+export function createFreshSchedulerState(): SchedulerLocalState {
   return {
-    A: { attempts: 0, accepted: 0, rejected: 0, fallbackAccepted: 0 },
-    B: { attempts: 0, accepted: 0, rejected: 0, fallbackAccepted: 0 },
-    C: { attempts: 0, accepted: 0, rejected: 0, fallbackAccepted: 0 },
-    D: { attempts: 0, accepted: 0, rejected: 0, fallbackAccepted: 0 },
-    E: { attempts: 0, accepted: 0, rejected: 0, fallbackAccepted: 0 },
-    F: { attempts: 0, accepted: 0, rejected: 0, fallbackAccepted: 0 },
+    A: { attempts: 0, approved: 0 },
+    B: { attempts: 0, approved: 0 },
+    C: { attempts: 0, approved: 0 },
+    D: { attempts: 0, approved: 0 },
+    E: { attempts: 0, approved: 0 },
+    F: { attempts: 0, approved: 0 },
   };
 }
 
-export function cloneLedger(ledger: LedgerState): LedgerState {
-  const copy = createEmptyLedger();
+export function createEmptyOutcomeTotals(): ReplayOutcomeTotalsBySubtype {
+  return {
+    A: { rejected: 0, fallbackAccepted: 0 },
+    B: { rejected: 0, fallbackAccepted: 0 },
+    C: { rejected: 0, fallbackAccepted: 0 },
+    D: { rejected: 0, fallbackAccepted: 0 },
+    E: { rejected: 0, fallbackAccepted: 0 },
+    F: { rejected: 0, fallbackAccepted: 0 },
+  };
+}
+
+export function cloneAcceptedCounts(
+  counts: PersistedAcceptedCounts,
+): PersistedAcceptedCounts {
+  return { ...counts };
+}
+
+export function cloneSchedulerState(
+  state: SchedulerLocalState,
+): SchedulerLocalState {
+  const copy = createFreshSchedulerState();
   for (const s of CANONICAL_SUBTYPE_IDS) {
-    copy[s] = { ...ledger[s] };
+    copy[s] = { ...state[s] };
+  }
+  return copy;
+}
+
+export function cloneOutcomeTotals(
+  totals: ReplayOutcomeTotalsBySubtype,
+): ReplayOutcomeTotalsBySubtype {
+  const copy = createEmptyOutcomeTotals();
+  for (const s of CANONICAL_SUBTYPE_IDS) {
+    copy[s] = { ...totals[s] };
   }
   return copy;
 }
@@ -48,43 +83,52 @@ export type OutcomeResolver = (args: {
 
 /**
  * Illustrative synthetic candidate-outcome sampler used solely for interactive replay
- * when no external Python trace is supplied. Does not claim measured upstream pass rates.
+ * when no external Python trace is supplied.
+ * - Structural deduplication (`rejected_dedup`) occurs in Zone 1 BEFORE remote probing
+ *   and therefore NEVER receives an observed probe failure cluster.
+ * - Cluster drift uses an independent second RNG draw so categorical selection is unbiased.
  */
 export const defaultReplayOutcomeResolver: OutcomeResolver = ({
   selectedSubtype,
   targetCluster,
   rng,
 }) => {
-  const roll = rng();
-  const clusterRoll = rng();
+  const outcomeRoll = rng();
 
   let outcome: CandidateAttemptOutcome;
-  if (roll < 0.04) {
+  if (outcomeRoll < 0.04) {
     outcome = 'infra_failure';
-  } else if (roll < 0.22) {
+  } else if (outcomeRoll < 0.22) {
     outcome = 'rejected_verification';
-  } else if (roll < 0.44) {
+  } else if (outcomeRoll < 0.44) {
     outcome = 'rejected_probe_passed';
-  } else if (roll < 0.52) {
+  } else if (outcomeRoll < 0.52) {
     outcome = 'rejected_dedup';
-  } else if (roll < 0.58) {
+  } else if (outcomeRoll < 0.58) {
     outcome = 'auxiliary_fallback';
   } else {
     outcome = 'primary_approved';
   }
 
   let observedCluster: ClusterId | null = null;
-  if (
-    outcome === 'primary_approved' ||
-    outcome === 'auxiliary_fallback' ||
-    outcome === 'rejected_dedup'
-  ) {
+  if (outcome === 'primary_approved' || outcome === 'auxiliary_fallback') {
     const compatibleClusters = getCompatibleClustersForSubtype(selectedSubtype);
-    if (targetCluster && compatibleClusters.includes(targetCluster) && clusterRoll < 0.72) {
+    const alignmentRoll = rng();
+    if (
+      targetCluster &&
+      compatibleClusters.includes(targetCluster) &&
+      alignmentRoll < 0.72
+    ) {
       observedCluster = targetCluster;
     } else {
+      // Independent draw for unbiased uniform selection over non-target compatible clusters
+      const driftPool = targetCluster
+        ? compatibleClusters.filter((c) => c !== targetCluster)
+        : compatibleClusters;
+      const pool = driftPool.length > 0 ? driftPool : compatibleClusters;
+      const driftPickRoll = rng();
       observedCluster =
-        compatibleClusters[Math.floor(clusterRoll * compatibleClusters.length)] ??
+        pool[Math.min(pool.length - 1, Math.floor(driftPickRoll * pool.length))] ??
         'FC_08_UNKNOWN';
     }
   }
@@ -98,7 +142,7 @@ export function executePolicyReplay(args: {
   budgetMode: ReplayBudgetMode;
   budgetTarget: number;
   seed: number;
-  initialLedger?: LedgerState;
+  initialAcceptedCounts?: PersistedAcceptedCounts;
   outcomeResolver?: OutcomeResolver;
   maxSafetyIterations?: number;
 }): ReplayStepRecord[] {
@@ -108,13 +152,18 @@ export function executePolicyReplay(args: {
     budgetMode,
     budgetTarget,
     seed,
-    initialLedger,
+    initialAcceptedCounts,
     outcomeResolver = defaultReplayOutcomeResolver,
     maxSafetyIterations = 500,
   } = args;
 
   const rng = createSeededRng(seed);
-  const ledger = initialLedger ? cloneLedger(initialLedger) : createEmptyLedger();
+  const persistedAccepted = initialAcceptedCounts
+    ? cloneAcceptedCounts(initialAcceptedCounts)
+    : createEmptyAcceptedCounts();
+  // Every fresh scheduler invocation initializes local attempts and approved counters to zero.
+  const schedulerLocal = createFreshSchedulerState();
+  const outcomeTotals = createEmptyOutcomeTotals();
   const steps: ReplayStepRecord[] = [];
 
   let cumulativeAttempts = 0;
@@ -137,8 +186,8 @@ export function executePolicyReplay(args: {
     const stepIndex = steps.length + 1;
     const selectionDetail =
       policy === 'failure_targeted'
-        ? selectTargetedSubtype(targetCluster, ledger, rng)
-        : selectUniformSubtype(ledger);
+        ? selectTargetedSubtype(targetCluster, persistedAccepted, schedulerLocal, rng)
+        : selectUniformSubtype(persistedAccepted);
 
     const selectedSubtype = selectionDetail.selectedSubtype;
     const { outcome, observedCluster } = outcomeResolver({
@@ -149,23 +198,22 @@ export function executePolicyReplay(args: {
       rng,
     });
 
-    ledger[selectedSubtype].attempts += 1;
+    schedulerLocal[selectedSubtype].attempts += 1;
     cumulativeAttempts += 1;
 
     let advancesAcceptedCounter = false;
     if (outcome === 'primary_approved') {
-      ledger[selectedSubtype].accepted += 1;
+      persistedAccepted[selectedSubtype] += 1;
+      schedulerLocal[selectedSubtype].approved += 1;
       cumulativePrimaryApprovals += 1;
       advancesAcceptedCounter = true;
     } else if (outcome === 'auxiliary_fallback') {
-      // Fallback-generated candidates are excluded from primary accepted count
-      ledger[selectedSubtype].fallbackAccepted += 1;
+      outcomeTotals[selectedSubtype].fallbackAccepted += 1;
       cumulativeAuxiliary += 1;
     } else if (outcome === 'infra_failure') {
-      // Infrastructure failures are distinct from rejected candidates
       cumulativeInfraFailures += 1;
     } else {
-      ledger[selectedSubtype].rejected += 1;
+      outcomeTotals[selectedSubtype].rejected += 1;
       cumulativeRejections += 1;
     }
 
@@ -179,7 +227,9 @@ export function executePolicyReplay(args: {
       observedCluster,
       advancesAcceptedCounter,
       selectionDetail,
-      ledgerAfter: cloneLedger(ledger),
+      persistedAcceptedAfter: cloneAcceptedCounts(persistedAccepted),
+      schedulerLocalAfter: cloneSchedulerState(schedulerLocal),
+      outcomeTotalsAfter: cloneOutcomeTotals(outcomeTotals),
       cumulativeAttempts,
       cumulativePrimaryApprovals,
       cumulativeAuxiliary,
@@ -196,12 +246,12 @@ export function runPolicyComparisonReplay(args: {
   budgetMode: ReplayBudgetMode;
   budgetTarget: number;
   seed: number;
-  initialLedger?: LedgerState;
+  initialAcceptedCounts?: PersistedAcceptedCounts;
   outcomeResolver?: OutcomeResolver;
 }): ReplayComparisonOutput {
-  const initialLedger = args.initialLedger
-    ? cloneLedger(args.initialLedger)
-    : createEmptyLedger();
+  const initialAcceptedCounts = args.initialAcceptedCounts
+    ? cloneAcceptedCounts(args.initialAcceptedCounts)
+    : createEmptyAcceptedCounts();
 
   const targetedSteps = executePolicyReplay({
     policy: 'failure_targeted',
@@ -209,7 +259,7 @@ export function runPolicyComparisonReplay(args: {
     budgetMode: args.budgetMode,
     budgetTarget: args.budgetTarget,
     seed: args.seed,
-    initialLedger,
+    initialAcceptedCounts,
     outcomeResolver: args.outcomeResolver,
   });
 
@@ -219,7 +269,7 @@ export function runPolicyComparisonReplay(args: {
     budgetMode: args.budgetMode,
     budgetTarget: args.budgetTarget,
     seed: args.seed + 101,
-    initialLedger,
+    initialAcceptedCounts,
     outcomeResolver: args.outcomeResolver,
   });
 
@@ -228,12 +278,12 @@ export function runPolicyComparisonReplay(args: {
     budgetTarget: args.budgetTarget,
     seed: args.seed,
     targetCluster: args.targetCluster,
-    initialLedger,
+    initialAcceptedCounts,
     targetedSteps,
     uniformSteps,
     note:
       args.budgetMode === 'candidate_attempts'
-        ? 'Fixed candidate-attempt budget: both arms terminate after identical attempt counts regardless of approval yield.'
+        ? 'Fixed candidate-attempt budget: both arms stop after identical attempt counts regardless of approval yield.'
         : 'Fixed primary-approved curriculum size (num_samples): each arm continues attempting generation until reaching target primary approvals.',
   };
 }

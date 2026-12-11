@@ -71,7 +71,12 @@ export const PIPELINE_STEPS: PipelineStepSpec[] = [
         name: 'Weighting formula',
         value: 'w_s = 1 + 0.5 * r_s',
         provenanceStatus: 'Implemented',
-        source: { repository: REPO, commit: COMMIT, file: 'targeted_generation.py' },
+        source: {
+          repository: REPO,
+          commit: COMMIT,
+          file: 'targeted_generation.py',
+          symbol: 'SubtypeScheduler.select',
+        },
       },
     ],
     provenanceStatus: 'Implemented',
@@ -79,7 +84,7 @@ export const PIPELINE_STEPS: PipelineStepSpec[] = [
       repository: REPO,
       commit: COMMIT,
       file: 'targeted_generation.py',
-      symbol: 'select_subtype',
+      symbol: 'SubtypeScheduler.select',
     },
   },
   {
@@ -110,15 +115,20 @@ export const PIPELINE_STEPS: PipelineStepSpec[] = [
         name: 'Max syntax retries',
         value: '1 per component',
         provenanceStatus: 'Implemented',
-        source: { repository: REPO, commit: COMMIT, file: 'quality_gates.py' },
+        source: {
+          repository: REPO,
+          commit: COMMIT,
+          file: 'syntax_repair.py',
+          symbol: 'check_and_repair',
+        },
       },
     ],
     provenanceStatus: 'Implemented',
     source: {
       repository: REPO,
       commit: COMMIT,
-      file: 'quality_gates.py',
-      symbol: 'validate_syntax',
+      file: 'syntax_repair.py',
+      symbol: 'check_and_repair',
     },
   },
   {
@@ -155,7 +165,6 @@ export const PIPELINE_STEPS: PipelineStepSpec[] = [
       repository: REPO,
       commit: COMMIT,
       file: 'quality_gates.py',
-      symbol: 'check_reference_independence',
     },
   },
   {
@@ -205,7 +214,7 @@ export const PIPELINE_STEPS: PipelineStepSpec[] = [
     rules: [
       'Phase A validates correctness on small inputs against independent brute-force / reference oracle.',
       'Phase B validates algorithmic scaling and complexity bounds under large inputs.',
-      'All execution runs through isolated_executor.py with strict memory and timeout limits.',
+      'Verification oracle coordinates isolated_executor.py with strict memory and timeout limits.',
     ],
     acceptanceConditions: [
       '100% agreement on Phase A and clean deterministic pass on Phase B within resource caps.',
@@ -221,15 +230,20 @@ export const PIPELINE_STEPS: PipelineStepSpec[] = [
         name: 'Execution isolation',
         value: 'Subprocess sandbox (Phase A + Phase B)',
         provenanceStatus: 'Implemented',
-        source: { repository: REPO, commit: COMMIT, file: 'isolated_executor.py' },
+        source: {
+          repository: REPO,
+          commit: COMMIT,
+          file: 'oracle_refactor.py',
+          symbol: 'VerificationOracle.verify',
+        },
       },
     ],
     provenanceStatus: 'Implemented',
     source: {
       repository: REPO,
       commit: COMMIT,
-      file: 'isolated_executor.py',
-      symbol: 'run_differential_verification',
+      file: 'oracle_refactor.py',
+      symbol: 'VerificationOracle.verify',
     },
   },
   {
@@ -239,16 +253,16 @@ export const PIPELINE_STEPS: PipelineStepSpec[] = [
     title: 'Structural Deduplication',
     executionContext: 'Local Sandbox',
     purpose:
-      'Prevent near-duplicate problems from inflating accepted curriculum counts.',
+      'Prevent near-duplicate problems from inflating accepted curriculum counts before remote probing.',
     rules: [
-      'Compares candidate structure against all previously staged or accepted problems.',
-      'Rejects candidates whose structural similarity reaches or exceeds 0.70.',
+      'Compares candidate CFG/AST structure against all previously staged or accepted problems.',
+      'Rejects candidates whose structural similarity reaches or exceeds 0.70 prior to Zone 2 probing.',
     ],
     acceptanceConditions: [
       'Max structural similarity < 0.70 against existing corpus.',
     ],
     rejectionConditions: [
-      'Similarity >= 0.70 (duplicate specimen).',
+      'Similarity >= 0.70 (duplicate specimen; never enters remote probing).',
     ],
     infrastructureFailureHandling: 'Deterministic local index check.',
     fallbackHandling: 'Duplicates are rejected regardless of generation path.',
@@ -257,15 +271,20 @@ export const PIPELINE_STEPS: PipelineStepSpec[] = [
         name: 'Deduplication threshold',
         value: '< 0.70',
         provenanceStatus: 'Implemented',
-        source: { repository: REPO, commit: COMMIT, file: 'quality_gates.py' },
+        source: {
+          repository: REPO,
+          commit: COMMIT,
+          file: 'cfg_dedup.py',
+          symbol: 'StructuralDeduplicationEngine',
+        },
       },
     ],
     provenanceStatus: 'Implemented',
     source: {
       repository: REPO,
       commit: COMMIT,
-      file: 'quality_gates.py',
-      symbol: 'check_deduplication',
+      file: 'cfg_dedup.py',
+      symbol: 'StructuralDeduplicationEngine',
     },
   },
   {
@@ -384,10 +403,9 @@ export const PIPELINE_STEPS: PipelineStepSpec[] = [
     title: 'Observable Execution Failure Classification',
     executionContext: 'Remote Inference',
     purpose:
-      'Classify failed base-model probe executions into FC_01–FC_08 strictly from observable execution signals.',
+      'Classify failed base-model probe executions into FC_01–FC_08 strictly from observable execution signals via failure_mapper.py.',
     rules: [
-      'Maps assertion diffs, Phase A vs Phase B divergence, timeouts, bounds exceptions, resource caps, format errors, and state inconsistencies to FC_01–FC_07.',
-      'Unrecognized failure patterns map to FC_08_UNKNOWN.',
+      'Checks precedence in order: FC_07 state mutation -> FC_05 memory (>512 MB / MemoryError) -> FC_03 timeout (>4s / RecursionError) -> FC_04 bounds -> FC_06 format/type/syntax -> FC_02 scale divergence -> FC_01 micro mismatch -> FC_08 unknown.',
       'Target attribution always comes from probe evidence, never the generation request.',
     ],
     acceptanceConditions: [
@@ -401,17 +419,23 @@ export const PIPELINE_STEPS: PipelineStepSpec[] = [
     fallbackHandling: 'None.',
     parameters: [
       {
-        name: 'Cluster taxonomy',
-        value: 'FC_01_MICRO_CORRECTNESS – FC_08_UNKNOWN',
+        name: 'Failure classifier',
+        value: 'failure_mapper.py::classify_failure',
         provenanceStatus: 'Implemented',
-        source: { repository: REPO, commit: COMMIT, file: 'targeted_generation.py' },
+        source: {
+          repository: REPO,
+          commit: COMMIT,
+          file: 'failure_mapper.py',
+          symbol: 'classify_failure',
+        },
       },
     ],
     provenanceStatus: 'Implemented',
     source: {
       repository: REPO,
       commit: COMMIT,
-      file: 'merge_probe_results.py',
+      file: 'failure_mapper.py',
+      symbol: 'classify_failure',
     },
   },
   {
@@ -532,9 +556,9 @@ export const PIPELINE_STEPS: PipelineStepSpec[] = [
     title: 'Curriculum Routing (Primary / Auxiliary / Rejected)',
     executionContext: 'Local Ledger',
     purpose:
-      'Partition reconciled candidates into Primary Curriculum, Auxiliary Curriculum, or Rejected records and update scheduler accepted counts.',
+      'Partition reconciled candidates into Primary Curriculum, Auxiliary Curriculum, or Rejected records and update persisted accepted counts.',
     rules: [
-      'Only Primary Curriculum admissions increment the accepted subtype counter used by Targeted and Uniform schedulers.',
+      'Only Primary Curriculum admissions increment the persisted accepted subtype counter used by Targeted and Uniform schedulers.',
       'Auxiliary and Rejected records are retained in audit logs without advancing accepted counts.',
     ],
     acceptanceConditions: [
@@ -572,7 +596,7 @@ export const PIPELINE_STEPS: PipelineStepSpec[] = [
       'Fine-tune separate model arms on Failure-Targeted vs Uniform Control primary curricula across 3 seeds per arm and evaluate an 8×8 intervention-by-evaluation transfer matrix.',
     rules: [
       'Pre-registered design specifies 3 training seeds per arm.',
-      'Evaluates treatment vs control with Welch’s t-test and Holm-Bonferroni correction across clusters.',
+      'Evaluates treatment vs control with Welch’s t-test, Cohen’s d, and Holm-Bonferroni correction across registered endpoints.',
       'Currently UNCOMPLETED: no empirical fine-tuning results exist yet.',
     ],
     acceptanceConditions: [
@@ -591,8 +615,8 @@ export const PIPELINE_STEPS: PipelineStepSpec[] = [
         source: { repository: REPO, commit: COMMIT, file: 'statistical_analysis.py' },
       },
       {
-        name: 'Multiple-comparison correction',
-        value: 'Holm-Bonferroni + Welch t-test',
+        name: 'Effect size & correction',
+        value: 'Cohen’s d + Welch t-test + Holm-Bonferroni',
         provenanceStatus: 'Pre-registered',
         source: { repository: REPO, commit: COMMIT, file: 'statistical_analysis.py' },
       },

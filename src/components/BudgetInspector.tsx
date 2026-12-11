@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { AlertCircle, CheckCircle2, HelpCircle, RotateCcw } from 'lucide-react';
+import { AlertCircle, CheckCircle2, HelpCircle, RotateCcw, Sparkles } from 'lucide-react';
 import {
   BUDGET_STAGE_ORDER,
   createIllustrativeBudgetFixture,
@@ -15,7 +15,8 @@ interface BudgetInspectorProps {
 
 const STATUS_BADGE: Record<MeasurementStatus, string> = {
   Measured: 'border-emerald-200 bg-emerald-50 text-emerald-800',
-  Estimated: 'border-amber-200 bg-amber-50 text-amber-800',
+  Estimated: 'border-indigo-200 bg-indigo-50 text-indigo-800',
+  Illustrative: 'border-amber-200 bg-amber-50 text-amber-800',
   'Not recorded': 'border-slate-200 bg-slate-100 text-slate-600',
 };
 
@@ -23,13 +24,21 @@ const PARITY_BADGE: Record<
   ParityVerdict,
   { cls: string; icon: React.ReactNode }
 > = {
-  Matched: {
+  'Measured match': {
     cls: 'border-emerald-200 bg-emerald-50 text-emerald-800',
     icon: <CheckCircle2 className="h-4 w-4 text-emerald-600" />,
   },
-  Mismatched: {
+  'Estimated match': {
+    cls: 'border-indigo-200 bg-indigo-50 text-indigo-800',
+    icon: <CheckCircle2 className="h-4 w-4 text-indigo-600" />,
+  },
+  'Illustrative match': {
     cls: 'border-amber-200 bg-amber-50 text-amber-800',
-    icon: <AlertCircle className="h-4 w-4 text-amber-600" />,
+    icon: <Sparkles className="h-4 w-4 text-amber-600" />,
+  },
+  Mismatched: {
+    cls: 'border-rose-200 bg-rose-50 text-rose-800',
+    icon: <AlertCircle className="h-4 w-4 text-rose-600" />,
   },
   'Not established': {
     cls: 'border-slate-300 bg-slate-100 text-slate-700',
@@ -85,15 +94,15 @@ export const BudgetInspector: React.FC<BudgetInspectorProps> = ({
       <section className="flex flex-col justify-between gap-4 border-b border-slate-200 pb-5 lg:flex-row lg:items-end">
         <div className="max-w-3xl">
           <p className="font-mono text-xs text-slate-500">
-            Budget Inspector · Stage-Level Accounting & 5-Axis Budget Parity
+            Budget Inspector · Stage-Level Accounting & 7-Axis Budget Parity
           </p>
           <h1 className="mt-1.5 text-2xl font-semibold tracking-tight text-slate-900 sm:text-3xl">
             Budget Parity & Resource Accounting
           </h1>
           <p className="mt-1.5 text-sm leading-relaxed text-slate-600">
             Tracks operational and compute measurements across all eight pipeline stages. Missing
-            measurements remain explicitly Not recorded and never collapse into zero or reassuring
-            parity indicators.
+            measurements remain explicitly Not recorded, unit mismatches are rejected, and
+            illustrative or estimated numbers can never masquerade as Measured parity.
           </p>
         </div>
 
@@ -123,8 +132,8 @@ export const BudgetInspector: React.FC<BudgetInspectorProps> = ({
       {sourceMode === 'illustrative_fixture' ? (
         <div className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-xs text-amber-900">
           <span className="font-semibold">Illustrative Fixture Active:</span> These numbers
-          demonstrate stage-level accounting and missing-metric handling only. They are NOT
-          measurements from an executed VGCL_Pipeline run.
+          demonstrate stage-level accounting and status separation only. They are tagged
+          Illustrative / Estimated and are NOT measurements from an executed VGCL_Pipeline run.
         </div>
       ) : importedEmpiricalRun ? (
         <div className="rounded-lg border border-blue-200 bg-blue-50 p-4 text-xs text-blue-900">
@@ -135,23 +144,25 @@ export const BudgetInspector: React.FC<BudgetInspectorProps> = ({
       ) : (
         <div className="rounded-lg border border-slate-200 bg-white p-4 text-xs text-slate-700">
           <span className="font-semibold text-slate-900">No PipelineMetrics Run Loaded:</span>{' '}
-          All operational and training resource metrics are currently <span className="font-mono">Not recorded</span>.
-          Import a validated <span className="font-mono">vgcl.empirical.v2</span> export in the Empirical tab to inspect recorded run budgets.
+          All operational and training resource metrics are currently{' '}
+          <span className="font-mono">Not recorded</span>. Import a validated{' '}
+          <span className="font-mono">vgcl.empirical.v2</span> export in the Empirical tab to inspect
+          recorded run budgets.
         </div>
       )}
 
-      {/* Central Feature: 5-Axis Budget Parity Inspector */}
+      {/* Central Feature: 7-Axis Budget Parity Inspector */}
       <section className="rounded-xl border border-slate-200 bg-white p-6">
         <div className="border-b border-slate-200 pb-4">
           <h2 className="text-base font-semibold text-slate-900">
-            Budget Parity Inspector (Targeted vs. Uniform Control)
+            7-Axis Budget Parity Inspector (Targeted vs. Uniform Control)
           </h2>
           <p className="text-xs text-slate-500">
-            Reports Matched, Mismatched, or Not established. Missing measurements always produce Not established.
+            Distinguishes Measured match, Estimated match, Illustrative match, Mismatched, and Not established.
           </p>
         </div>
 
-        <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-5">
+        <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
           {parityAxes.map((axis) => {
             const badge = PARITY_BADGE[axis.verdict];
             return (
@@ -161,6 +172,9 @@ export const BudgetInspector: React.FC<BudgetInspectorProps> = ({
               >
                 <div>
                   <div className="text-xs font-semibold text-slate-900">{axis.axisName}</div>
+                  <div className="mt-0.5 font-mono text-[10px] text-slate-500">
+                    Rule: {axis.toleranceRule}
+                  </div>
                   <div className="mt-2.5 space-y-1 font-mono text-xs tabular-nums">
                     <div className="flex justify-between gap-2">
                       <span className="text-slate-500">FT:</span>
@@ -197,7 +211,7 @@ export const BudgetInspector: React.FC<BudgetInspectorProps> = ({
             Stage-by-Stage Resource Ledger
           </h2>
           <p className="text-xs text-slate-500">
-            Every metric exposes value, unit, condition, source, measurement stage, and status (Measured / Estimated / Not recorded).
+            Every metric exposes value, unit, condition, source, measurement stage, and status (Measured / Estimated / Illustrative / Not recorded).
           </p>
         </div>
 

@@ -97,7 +97,6 @@
     "baselineEvaluations": {
       "type": "array",
       "minItems": 8,
-      "maxItems": 8,
       "items": {
         "type": "object",
         "additionalProperties": false,
@@ -195,9 +194,9 @@
           },
           "condition": { "enum": ["failure_targeted", "uniform_control"] },
           "metricName": { "type": "string", "minLength": 1 },
-          "value": { "type": ["number", "null"] },
+          "value": { "type": ["number", "null"], "minimum": 0 },
           "unit": { "type": "string", "minLength": 1 },
-          "status": { "enum": ["Measured", "Estimated", "Not recorded"] },
+          "status": { "enum": ["Measured", "Estimated", "Illustrative", "Not recorded"] },
           "source": { "type": "string", "minLength": 1 },
           "notes": { "type": "string" }
         }

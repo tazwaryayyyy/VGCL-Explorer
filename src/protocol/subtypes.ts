@@ -23,7 +23,6 @@ export const SUBTYPES: SubtypeSpec[] = [
       repository: REPO,
       commit: COMMIT,
       file: 'targeted_generation.py',
-      symbol: 'SUBTYPE_DESCRIPTIONS',
     },
   },
   {
@@ -42,7 +41,6 @@ export const SUBTYPES: SubtypeSpec[] = [
       repository: REPO,
       commit: COMMIT,
       file: 'targeted_generation.py',
-      symbol: 'SUBTYPE_DESCRIPTIONS',
     },
   },
   {
@@ -61,7 +59,6 @@ export const SUBTYPES: SubtypeSpec[] = [
       repository: REPO,
       commit: COMMIT,
       file: 'targeted_generation.py',
-      symbol: 'SUBTYPE_DESCRIPTIONS',
     },
   },
   {
@@ -81,7 +78,6 @@ export const SUBTYPES: SubtypeSpec[] = [
       repository: REPO,
       commit: COMMIT,
       file: 'targeted_generation.py',
-      symbol: 'SUBTYPE_DESCRIPTIONS',
     },
   },
   {
@@ -101,7 +97,6 @@ export const SUBTYPES: SubtypeSpec[] = [
       repository: REPO,
       commit: COMMIT,
       file: 'targeted_generation.py',
-      symbol: 'SUBTYPE_DESCRIPTIONS',
     },
   },
   {
@@ -121,7 +116,6 @@ export const SUBTYPES: SubtypeSpec[] = [
       repository: REPO,
       commit: COMMIT,
       file: 'targeted_generation.py',
-      symbol: 'SUBTYPE_DESCRIPTIONS',
     },
   },
 ];
