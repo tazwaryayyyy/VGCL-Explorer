@@ -1,3 +1,4 @@
+import { evaluateEmpiricalBudgetCompliance } from '../imports/budgets';
 import { ClusterId, EmpiricalRunV3 } from '../types/vgcl';
 import {
   getAvailableEvaluationDatasets,
@@ -18,6 +19,9 @@ export interface StatisticalAuditReport {
   observedTargetedSeeds: number[];
   observedUniformSeeds: number[];
   seedScheduleCompliant: boolean;
+  budgetParityPassed: boolean;
+  budgetParityIssues: string[];
+  primaryConfirmatory: boolean;
   datasets: string[];
   interventionsPresent: ClusterId[];
   registeredEndpoints: RegisteredEndpointCoverage[];
@@ -63,14 +67,33 @@ export function buildStatisticalAudit(
     matchesPreregisteredSeedSchedule(observedTargetedSeeds) &&
     matchesPreregisteredSeedSchedule(observedUniformSeeds);
 
+  const budgetCompliance = evaluateEmpiricalBudgetCompliance(
+    run,
+    activeIntervention ?? 'FC_01_MICRO_CORRECTNESS',
+  );
+  const budgetParityPassed = budgetCompliance.passed;
+  const budgetParityIssues = budgetCompliance.issues;
+  const primaryConfirmatory = seedScheduleCompliant && budgetParityPassed;
+
+  const primaryNote = primaryConfirmatory
+    ? 'Evaluated as Confirmatory for the active intervention cluster under pre-registered seeds [42, 1337, 2026] and verified Measured 7-axis + condition-level budget parity.'
+    : `Evaluated as Exploratory only: ${[
+        !seedScheduleCompliant
+          ? 'observed seeds do not match [42, 1337, 2026]'
+          : null,
+        !budgetParityPassed
+          ? `measured identical-budget parity is not established (${budgetParityIssues.length} issue${budgetParityIssues.length === 1 ? '' : 's'})`
+          : null,
+      ]
+        .filter(Boolean)
+        .join('; ')}.`;
+
   const registeredEndpoints: RegisteredEndpointCoverage[] = [
     {
       name: 'Cluster-specific Pass@1 improvement',
       registeredTier: 'PRIMARY',
-      explorerStatus: seedScheduleCompliant ? 'Evaluated' : 'Partial (Descriptive)',
-      note: seedScheduleCompliant
-        ? 'Evaluated for the active intervention cluster under pre-registered seeds [42, 1337, 2026].'
-        : 'Evaluated as exploratory only for the active cluster because observed seeds do not match [42, 1337, 2026].',
+      explorerStatus: primaryConfirmatory ? 'Evaluated' : 'Partial (Descriptive)',
+      note: primaryNote,
     },
     {
       name: 'Overall Pass@1',
@@ -94,7 +117,7 @@ export function buildStatisticalAudit(
       name: 'Cross-Cluster Transfer',
       registeredTier: 'SECONDARY',
       explorerStatus: 'Partial (Descriptive)',
-      note: 'Explorer reports the 7 off-target cluster Pass@1 rows and partial 8×8 M[k,j] matrix; off-target rows are not the full registered SECONDARY endpoint family.',
+      note: 'Explorer reports the 7 off-target cluster Pass@1 rows and partial 8×8 M[k,j] matrix; off-target rows are Exploratory only and not the full registered SECONDARY endpoint family.',
     },
     {
       name: 'Difficulty-Stratified Improvement',
@@ -118,6 +141,12 @@ export function buildStatisticalAudit(
     );
   }
 
+  if (!budgetParityPassed) {
+    limitations.push(
+      `Budget parity non-compliance: measured identical-budget prerequisites are not verified (${budgetParityIssues.slice(0, 3).join('; ')}${budgetParityIssues.length > 3 ? `; +${budgetParityIssues.length - 3} more` : ''}); primary Welch inference is downgraded to Exploratory.`,
+    );
+  }
+
   if (interventionsPresent.length < 8) {
     limitations.push(
       `Only ${interventionsPresent.length} of 8 targeted intervention clusters present (${interventionsPresent.map((c) => c.slice(0, 5)).join(', ')}); cross-cluster intervention coverage is incomplete.`,
@@ -132,6 +161,9 @@ export function buildStatisticalAudit(
     observedTargetedSeeds,
     observedUniformSeeds,
     seedScheduleCompliant,
+    budgetParityPassed,
+    budgetParityIssues,
+    primaryConfirmatory,
     datasets,
     interventionsPresent,
     registeredEndpoints,

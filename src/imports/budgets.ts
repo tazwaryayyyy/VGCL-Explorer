@@ -1,6 +1,8 @@
 import {
   BudgetStageId,
   CanonicalBudgetMetricId,
+  ClusterId,
+  EmpiricalRunV3,
   EmpiricalStageBudgetEntry,
   MeasurementStatus,
   ParityAxisReport,
@@ -467,7 +469,17 @@ function compareMetricPair(
   };
 }
 
-function evaluateFiveStageComputeSum(metrics: StageBudgetMetric[]): {
+function formatContinuousToleranceLabel(toleranceRatio: number): string {
+  if (toleranceRatio <= 0) {
+    return 'Exact equality (no tolerance registered in upstream protocol)';
+  }
+  return `<= ${(toleranceRatio * 100).toFixed(1)}% (explicit override; not registered in upstream protocol)`;
+}
+
+function evaluateFiveStageComputeSum(
+  metrics: StageBudgetMetric[],
+  continuousComputeTolerance = 0,
+): {
   verdict: ParityVerdict;
   ftText: string;
   ucText: string;
@@ -516,8 +528,11 @@ function evaluateFiveStageComputeSum(metrics: StageBudgetMetric[]): {
     ucSum += uc.value;
   }
 
-  const toleranceRule =
-    '<= 2% across 5 instrumented compute stages (excludes retry, dedup, ingestion)';
+  const tol =
+    Number.isFinite(continuousComputeTolerance) && continuousComputeTolerance > 0
+      ? continuousComputeTolerance
+      : 0;
+  const toleranceRule = `${formatContinuousToleranceLabel(tol)} across 5 instrumented compute stages (excludes retry, dedup, ingestion)`;
 
   if (missingStages.length > 0) {
     return {
@@ -544,9 +559,10 @@ function evaluateFiveStageComputeSum(metrics: StageBudgetMetric[]): {
   const ucText = `${Number(ucSum.toFixed(4)).toLocaleString()} ${unit}`;
   const diffRatio =
     ftSum === ucSum ? 0 : Math.abs(ftSum - ucSum) / Math.max(Math.abs(ftSum), Math.abs(ucSum));
+  const effectiveTol = tol === 0 ? 1e-12 : tol;
 
   let verdict: ParityVerdict;
-  if (diffRatio > 0.02) {
+  if (diffRatio > effectiveTol) {
     verdict = 'Mismatched';
   } else if (statuses.includes('Illustrative')) {
     verdict = 'Illustrative match';
@@ -561,14 +577,32 @@ function evaluateFiveStageComputeSum(metrics: StageBudgetMetric[]): {
     ftText,
     ucText,
     detail:
-      diffRatio > 0.02
-        ? `5-stage instrumented compute sum diverges by ${(diffRatio * 100).toFixed(1)}% (excludes retry, dedup, ingestion).`
-        : `Summed across 5 instrumented compute stages (excludes retry, dedup, ingestion; diff ${(diffRatio * 100).toFixed(2)}%).`,
+      diffRatio > effectiveTol
+        ? tol === 0
+          ? `Exact equality required (no tolerance registered in upstream protocol); 5-stage compute sum diverged by ${(diffRatio * 100).toFixed(1)}% (${ftText} vs ${ucText}).`
+          : `5-stage instrumented compute sum diverges by ${(diffRatio * 100).toFixed(1)}% (exceeds ${(tol * 100).toFixed(1)}% override).`
+        : tol === 0
+          ? `Exact match across 5 instrumented compute stages (excludes retry, dedup, ingestion; ${statuses.join('/')}).`
+          : `Summed across 5 instrumented compute stages (excludes retry, dedup, ingestion; diff ${(diffRatio * 100).toFixed(2)}%).`,
     toleranceRule,
   };
 }
 
-export function evaluateBudgetParity(metrics: StageBudgetMetric[]): ParityAxisReport[] {
+export interface EvaluateBudgetParityOptions {
+  continuousComputeTolerance?: number;
+}
+
+export function evaluateBudgetParity(
+  metrics: StageBudgetMetric[],
+  options: EvaluateBudgetParityOptions = {},
+): ParityAxisReport[] {
+  const continuousComputeTolerance =
+    typeof options.continuousComputeTolerance === 'number' &&
+    Number.isFinite(options.continuousComputeTolerance) &&
+    options.continuousComputeTolerance > 0
+      ? options.continuousComputeTolerance
+      : 0;
+
   const findPairById = (id: CanonicalBudgetMetricId) => ({
     ft: metrics.find((m) => m.condition === 'failure_targeted' && m.id === id),
     uc: metrics.find((m) => m.condition === 'uniform_control' && m.id === id),
@@ -581,7 +615,7 @@ export function evaluateBudgetParity(metrics: StageBudgetMetric[]): ParityAxisRe
   const verifyRes = compareMetricPair(verify.ft, verify.uc, 0, 'Exact equality');
 
   const probe = findPairById('probe_inferences');
-  const probeRes = compareMetricPair(probe.ft, probe.uc, 0.02, '<= 2% tolerance');
+  const probeRes = compareMetricPair(probe.ft, probe.uc, 0, 'Exact equality');
 
   const tokens = findPairById('ft_tokens');
   const tokensRes = compareMetricPair(tokens.ft, tokens.uc, 0, 'Exact equality');
@@ -590,9 +624,17 @@ export function evaluateBudgetParity(metrics: StageBudgetMetric[]): ParityAxisRe
   const stepsRes = compareMetricPair(steps.ft, steps.uc, 0, 'Exact equality');
 
   const gpu = findPairById('ft_gpu_hours');
-  const gpuRes = compareMetricPair(gpu.ft, gpu.uc, 0.02, '<= 2% measurement tolerance');
+  const gpuRes = compareMetricPair(
+    gpu.ft,
+    gpu.uc,
+    continuousComputeTolerance,
+    formatContinuousToleranceLabel(continuousComputeTolerance),
+  );
 
-  const fiveStageComputeRes = evaluateFiveStageComputeSum(metrics);
+  const fiveStageComputeRes = evaluateFiveStageComputeSum(
+    metrics,
+    continuousComputeTolerance,
+  );
 
   return [
     {
@@ -659,4 +701,178 @@ export function evaluateBudgetParity(metrics: StageBudgetMetric[]): ParityAxisRe
       toleranceRule: fiveStageComputeRes.toleranceRule,
     },
   ];
+}
+
+export interface EmpiricalBudgetComplianceResult {
+  passed: boolean;
+  axes: ParityAxisReport[];
+  issues: string[];
+  conditionTotals: {
+    ftConditions: number;
+    ucConditions: number;
+    ftCandidateAttempts: number;
+    ucCandidateAttempts: number;
+    ftTrainingTokens: number | null;
+    ucTrainingTokens: number | null;
+    ftComputeGpuHours: number | null;
+    ucComputeGpuHours: number | null;
+  };
+}
+
+/**
+ * Verifies measured identical-budget prerequisites across BOTH condition-level summaries
+ * (candidateAttempts, trainingTokens, computeGpuHours) and all 7 canonical stage-budget axes.
+ * Missing (null / Not recorded), Estimated, Illustrative, or Mismatched entries never pass.
+ */
+export function evaluateEmpiricalBudgetCompliance(
+  run: EmpiricalRunV3,
+  activeIntervention: ClusterId,
+  options: EvaluateBudgetParityOptions = {},
+): EmpiricalBudgetComplianceResult {
+  const continuousComputeTolerance =
+    typeof options.continuousComputeTolerance === 'number' &&
+    Number.isFinite(options.continuousComputeTolerance) &&
+    options.continuousComputeTolerance > 0
+      ? options.continuousComputeTolerance
+      : 0;
+
+  const ftConds = run.conditions.filter(
+    (c) => c.policy === 'failure_targeted' && c.targetCluster === activeIntervention,
+  );
+  const ucConds = run.conditions.filter((c) => c.policy === 'uniform_control');
+
+  const issues: string[] = [];
+
+  if (ftConds.length === 0 || ucConds.length === 0) {
+    issues.push(
+      `Missing active condition summaries (FT=${ftConds.length} for ${activeIntervention}, UC=${ucConds.length}).`,
+    );
+  } else if (ftConds.length !== ucConds.length) {
+    issues.push(
+      `Unequal condition counts (${ftConds.length} FT vs ${ucConds.length} UC).`,
+    );
+  }
+
+  const ftAttempts = ftConds.reduce((sum, c) => sum + c.candidateAttempts, 0);
+  const ucAttempts = ucConds.reduce((sum, c) => sum + c.candidateAttempts, 0);
+  if (ftConds.length > 0 && ucConds.length > 0 && ftAttempts !== ucAttempts) {
+    issues.push(
+      `Condition candidateAttempts mismatch (FT total ${ftAttempts} vs UC total ${ucAttempts}).`,
+    );
+  }
+
+  const ftMissingTokens = ftConds.filter(
+    (c) => c.trainingTokens === null || !Number.isFinite(c.trainingTokens),
+  );
+  const ucMissingTokens = ucConds.filter(
+    (c) => c.trainingTokens === null || !Number.isFinite(c.trainingTokens),
+  );
+  let ftTrainingTokens: number | null = null;
+  let ucTrainingTokens: number | null = null;
+
+  if (ftMissingTokens.length > 0 || ucMissingTokens.length > 0) {
+    issues.push(
+      `Condition trainingTokens missing/unrecorded (${ftMissingTokens.length} FT, ${ucMissingTokens.length} UC).`,
+    );
+  } else if (ftConds.length > 0 && ucConds.length > 0) {
+    ftTrainingTokens = ftConds.reduce((sum, c) => sum + (c.trainingTokens ?? 0), 0);
+    ucTrainingTokens = ucConds.reduce((sum, c) => sum + (c.trainingTokens ?? 0), 0);
+    if (ftTrainingTokens !== ucTrainingTokens) {
+      issues.push(
+        `Condition trainingTokens mismatch (FT total ${ftTrainingTokens.toLocaleString()} vs UC total ${ucTrainingTokens.toLocaleString()}).`,
+      );
+    }
+  }
+
+  const ftMissingGpu = ftConds.filter(
+    (c) => c.computeGpuHours === null || !Number.isFinite(c.computeGpuHours),
+  );
+  const ucMissingGpu = ucConds.filter(
+    (c) => c.computeGpuHours === null || !Number.isFinite(c.computeGpuHours),
+  );
+  let ftComputeGpuHours: number | null = null;
+  let ucComputeGpuHours: number | null = null;
+
+  if (ftMissingGpu.length > 0 || ucMissingGpu.length > 0) {
+    issues.push(
+      `Condition computeGpuHours missing/unrecorded (${ftMissingGpu.length} FT, ${ucMissingGpu.length} UC).`,
+    );
+  } else if (ftConds.length > 0 && ucConds.length > 0) {
+    ftComputeGpuHours = ftConds.reduce((sum, c) => sum + (c.computeGpuHours ?? 0), 0);
+    ucComputeGpuHours = ucConds.reduce((sum, c) => sum + (c.computeGpuHours ?? 0), 0);
+    const gpuDiffRatio =
+      ftComputeGpuHours === ucComputeGpuHours
+        ? 0
+        : Math.abs(ftComputeGpuHours - ucComputeGpuHours) /
+          Math.max(Math.abs(ftComputeGpuHours), Math.abs(ucComputeGpuHours));
+    const effectiveGpuTol =
+      continuousComputeTolerance === 0 ? 1e-12 : continuousComputeTolerance;
+    if (gpuDiffRatio > effectiveGpuTol) {
+      issues.push(
+        `Condition computeGpuHours mismatch (FT total ${ftComputeGpuHours.toFixed(4)} vs UC total ${ucComputeGpuHours.toFixed(4)} GPU-hrs).`,
+      );
+    }
+  }
+
+  // Also check per-seed parity when matching seeds exist in both arms so hidden seed imbalances cannot cancel in sums.
+  const ucBySeed = new Map(ucConds.map((c) => [c.trainingSeed, c]));
+  for (const ft of ftConds) {
+    const uc = ucBySeed.get(ft.trainingSeed);
+    if (!uc) continue;
+    if (ft.candidateAttempts !== uc.candidateAttempts) {
+      issues.push(
+        `Seed ${ft.trainingSeed} candidateAttempts mismatch (${ft.candidateAttempts} FT vs ${uc.candidateAttempts} UC).`,
+      );
+    }
+    if (
+      ft.trainingTokens !== null &&
+      uc.trainingTokens !== null &&
+      ft.trainingTokens !== uc.trainingTokens
+    ) {
+      issues.push(
+        `Seed ${ft.trainingSeed} trainingTokens mismatch (${ft.trainingTokens} FT vs ${uc.trainingTokens} UC).`,
+      );
+    }
+    if (ft.computeGpuHours !== null && uc.computeGpuHours !== null) {
+      const seedGpuDiff =
+        ft.computeGpuHours === uc.computeGpuHours
+          ? 0
+          : Math.abs(ft.computeGpuHours - uc.computeGpuHours) /
+            Math.max(Math.abs(ft.computeGpuHours), Math.abs(uc.computeGpuHours));
+      const effectiveTol =
+        continuousComputeTolerance === 0 ? 1e-12 : continuousComputeTolerance;
+      if (seedGpuDiff > effectiveTol) {
+        issues.push(
+          `Seed ${ft.trainingSeed} computeGpuHours mismatch (${ft.computeGpuHours} FT vs ${uc.computeGpuHours} UC).`,
+        );
+      }
+    }
+  }
+
+  const axes = evaluateBudgetParity(mapEmpiricalBudgetsToLedger(run.stageBudgets), {
+    continuousComputeTolerance,
+  });
+  for (const axis of axes) {
+    if (axis.verdict !== 'Measured match') {
+      issues.push(
+        `Stage budget "${axis.axisName}" is ${axis.verdict} (requires Measured match).`,
+      );
+    }
+  }
+
+  return {
+    passed: issues.length === 0,
+    axes,
+    issues,
+    conditionTotals: {
+      ftConditions: ftConds.length,
+      ucConditions: ucConds.length,
+      ftCandidateAttempts: ftAttempts,
+      ucCandidateAttempts: ucAttempts,
+      ftTrainingTokens,
+      ucTrainingTokens,
+      ftComputeGpuHours,
+      ucComputeGpuHours,
+    },
+  };
 }

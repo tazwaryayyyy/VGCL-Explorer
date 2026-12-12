@@ -442,17 +442,36 @@ export const EmpiricalResults: React.FC<EmpiricalResultsProps> = ({
             </div>
           </section>
 
-          {/* Seed Schedule Compliance Alert */}
-          {auditReport && !auditReport.seedScheduleCompliant && (
+          {/* Protocol Compliance Alerts (Seeds & Measured Budget Parity) */}
+          {auditReport && (!auditReport.seedScheduleCompliant || !auditReport.budgetParityPassed) && (
             <div
               role="status"
-              className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-xs text-amber-900"
+              className="space-y-2 rounded-lg border border-amber-300 bg-amber-50 p-4 text-xs text-amber-900"
             >
-              <strong>Pre-registered Seed Schedule Not Met:</strong> Active scope uses FT seeds [
-              {auditReport.observedTargetedSeeds.join(', ') || 'none'}] and UC seeds [
-              {auditReport.observedUniformSeeds.join(', ') || 'none'}] rather than the registered
-              schedule [42, 1337, 2026]. All Welch comparisons below are downgraded to{' '}
-              <span className="font-semibold">Exploratory Welch</span>.
+              {!auditReport.seedScheduleCompliant && (
+                <div>
+                  <strong>Pre-registered Seed Schedule Not Met:</strong> Active scope uses FT seeds [
+                  {auditReport.observedTargetedSeeds.join(', ') || 'none'}] and UC seeds [
+                  {auditReport.observedUniformSeeds.join(', ') || 'none'}] rather than the registered
+                  schedule [42, 1337, 2026].
+                </div>
+              )}
+              {!auditReport.budgetParityPassed && (
+                <div>
+                  <strong>Measured Budget Parity Not Verified:</strong> Confirmatory status requires
+                  measured identical budgets across conditions and all 7 canonical stage-budget axes.
+                  Welch’s t-test and effect sizes remain computed below, while protocol confirmatory
+                  status is downgraded to <span className="font-semibold">Exploratory</span>:
+                  <ul className="mt-1 list-disc space-y-0.5 pl-5 font-mono text-[11px]">
+                    {auditReport.budgetParityIssues.slice(0, 5).map((issue, idx) => (
+                      <li key={idx}>{issue}</li>
+                    ))}
+                    {auditReport.budgetParityIssues.length > 5 && (
+                      <li>+{auditReport.budgetParityIssues.length - 5} additional budget parity issue(s)</li>
+                    )}
+                  </ul>
+                </div>
+              )}
             </div>
           )}
 
@@ -464,14 +483,15 @@ export const EmpiricalResults: React.FC<EmpiricalResultsProps> = ({
                 {activeIntervention.slice(0, 5)} vs Uniform Control)
               </h2>
               <p className="text-xs text-slate-500">
-                Reports PRIMARY target cluster Pass@1 and 7 OFF_TARGET_CLUSTER breakdown rows (with
-                Holm adjustment scoped to each group, not the full registered secondary endpoint
-                family), baseline, arm means/SDs, Cohen’s d, Hedges’ g, and Welch p-values.
+                Reports PRIMARY target cluster Pass@1 and 7 OFF_TARGET_CLUSTER exploratory breakdown
+                rows (Holm adjustment scoped to each group, not the full registered secondary
+                endpoint family). Only a PRIMARY row satisfying both [42, 1337, 2026] seeds and
+                Measured budget parity achieves Confirmatory status.
               </p>
             </div>
 
             <div className="mt-4 overflow-x-auto">
-              <table className="w-full min-w-[1040px] text-left text-xs tabular-nums">
+              <table className="w-full min-w-[1120px] text-left text-xs tabular-nums">
                 <thead>
                   <tr className="border-b border-slate-200 text-slate-500">
                     <th className="py-2 pr-3 font-medium">Eval Cluster</th>
@@ -484,7 +504,7 @@ export const EmpiricalResults: React.FC<EmpiricalResultsProps> = ({
                     <th className="py-2 pr-3 font-medium">Hedges g</th>
                     <th className="py-2 pr-3 font-medium">Welch p</th>
                     <th className="py-2 pr-3 font-medium">Group Holm p</th>
-                    <th className="py-2 font-medium">Inference Status</th>
+                    <th className="py-2 font-medium">Confirmatory & Inference Status</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 font-mono">
@@ -542,7 +562,20 @@ export const EmpiricalResults: React.FC<EmpiricalResultsProps> = ({
                         {row.holmAdjustedPValue !== null ? row.holmAdjustedPValue.toFixed(4) : '—'}
                       </td>
                       <td className="py-2.5 font-sans text-[11px] text-slate-600">
-                        {row.inferenceStatus}
+                        <div className="mb-0.5">
+                          <span
+                            className={`inline-block rounded border px-1.5 py-0.5 font-mono text-[10px] font-semibold ${
+                              row.confirmatoryStatus === 'Confirmatory'
+                                ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                                : row.confirmatoryStatus === 'Exploratory (non-confirmatory)'
+                                  ? 'border-amber-200 bg-amber-50 text-amber-800'
+                                  : 'border-slate-200 bg-slate-100 text-slate-600'
+                            }`}
+                          >
+                            {row.confirmatoryStatus}
+                          </span>
+                        </div>
+                        <div>{row.inferenceStatus}</div>
                       </td>
                     </tr>
                   ))}

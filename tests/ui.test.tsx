@@ -119,6 +119,8 @@ describe('VGCL Explorer UI & Interactive Workflows', () => {
     expect(screen.getByText(/Qwen\/Qwen2\.5-1\.5B-Instruct/)).toBeTruthy();
     expect(screen.getByText('PRIMARY')).toBeTruthy();
     expect(screen.getAllByText('OFF_TARGET_CLUSTER')).toHaveLength(7);
+    expect(screen.getByText(/Measured Budget Parity Not Verified:/i)).toBeTruthy();
+    expect(screen.getAllByText('Exploratory (non-confirmatory)')).toHaveLength(8);
     expect(screen.getByText('Pre-Registered Endpoint Coverage (docs/EXPERIMENT_FREEZE.md)')).toBeTruthy();
     expect(screen.getByText('Cohen d')).toBeTruthy();
     expect(screen.getByText('Hedges g')).toBeTruthy();

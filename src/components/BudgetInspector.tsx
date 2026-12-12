@@ -169,7 +169,9 @@ export const BudgetInspector: React.FC<BudgetInspectorProps> = ({
             7-Axis Budget Parity Inspector (Targeted vs. Uniform Control)
           </h2>
           <p className="text-xs text-slate-500">
-            Distinguishes Measured match, Estimated match, Illustrative match, Mismatched, and Not established.
+            Enforces exact equality by default (no tolerance registered in upstream protocol) and
+            distinguishes Measured match, Estimated match, Illustrative match, Mismatched, and Not
+            established.
           </p>
         </div>
 

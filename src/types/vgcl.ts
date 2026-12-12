@@ -428,6 +428,18 @@ export interface ProvenanceVerificationState {
 
 export type EndpointTier = 'PRIMARY' | 'OFF_TARGET_CLUSTER';
 
+export type StatisticalTestStatus =
+  | 'Welch evaluated'
+  | 'Insufficient sample size'
+  | 'Zero variance'
+  | 'Missing observations';
+
+export type ConfirmatoryExperimentStatus =
+  | 'Confirmatory'
+  | 'Exploratory (non-confirmatory)'
+  | 'Descriptive only'
+  | 'Missing observations';
+
 export interface EmpiricalClusterStatisticalRow {
   evaluationDataset: string;
   interventionCluster: ClusterId;
@@ -437,6 +449,9 @@ export interface EmpiricalClusterStatisticalRow {
   targetedSeeds: number[];
   uniformSeeds: number[];
   seedScheduleCompliant: boolean;
+  budgetParityPassed: boolean;
+  statisticalTestStatus: StatisticalTestStatus;
+  confirmatoryStatus: ConfirmatoryExperimentStatus;
   targetedSeedRates: number[];
   uniformSeedRates: number[];
   targetedMean: number | null;

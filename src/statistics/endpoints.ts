@@ -1,9 +1,12 @@
+import { evaluateEmpiricalBudgetCompliance } from '../imports/budgets';
 import { CANONICAL_CLUSTER_IDS } from '../protocol/clusters';
 import {
   ClusterId,
+  ConfirmatoryExperimentStatus,
   EmpiricalClusterStatisticalRow,
   EmpiricalRunV3,
   EndpointTier,
+  StatisticalTestStatus,
 } from '../types/vgcl';
 import {
   computeCohensD,
@@ -67,9 +70,10 @@ function aggregateSeedsAndRates(
 /**
  * Computes dataset- and intervention-scoped Pass@1 comparison across all 8 evaluation clusters.
  * Never pools observations across distinct evaluationDatasets or distinct targeted interventions.
- * Enforces the pre-registered seed schedule [42, 1337, 2026]: comparisons using fewer or unregistered
- * seeds are downgraded to Exploratory Welch. Holm-Bonferroni is applied separately to the PRIMARY
- * targeted cluster and the 7 OFF_TARGET_CLUSTER rows (not the full registered secondary endpoint family).
+ * Separates statistical test evaluation (Welch t, Cohen d, Hedges g) from protocol Confirmatory status:
+ * ONLY the PRIMARY targeted cluster row can be Confirmatory, and ONLY when BOTH the pre-registered seed
+ * schedule [42, 1337, 2026] AND measured identical-budget parity across conditions and stageBudgets hold.
+ * All 7 OFF_TARGET_CLUSTER rows remain Exploratory regardless of seed/budget compliance.
  */
 export function computeClusterStatistics(
   run: EmpiricalRunV3,
@@ -82,6 +86,9 @@ export function computeClusterStatistics(
   const selectedDataset = evaluationDataset ?? availableDatasets[0] ?? '';
   const selectedIntervention =
     interventionCluster ?? availableInterventions[0] ?? 'FC_01_MICRO_CORRECTNESS';
+
+  const budgetCompliance = evaluateEmpiricalBudgetCompliance(run, selectedIntervention);
+  const budgetParityPassed = budgetCompliance.passed;
 
   const baselineByCluster = new Map<ClusterId, number>();
   for (const b of run.baselineEvaluations) {
@@ -136,18 +143,51 @@ export function computeClusterStatistics(
     const hedgesG = computeHedgesG(targetedSeedRates, uniformSeedRates);
     const welch = welchTTest(targetedSeedRates, uniformSeedRates);
 
+    let statisticalTestStatus: StatisticalTestStatus = 'Missing observations';
+    let confirmatoryStatus: ConfirmatoryExperimentStatus = 'Missing observations';
     let inferenceStatus = 'Missing observations for scope';
+
     if (targetedSeedRates.length > 0 || uniformSeedRates.length > 0) {
       if (targetedSeedRates.length < 2 || uniformSeedRates.length < 2) {
+        statisticalTestStatus = 'Insufficient sample size';
+        confirmatoryStatus = 'Descriptive only';
         inferenceStatus = `Descriptive only (n_FT=${targetedSeedRates.length}, n_UC=${uniformSeedRates.length}; >= 2 seeds required for Welch, pre-registered [42, 1337, 2026])`;
       } else if (welch === null) {
-        inferenceStatus = 'Zero variance across seeds';
-      } else if (targetedSeedRates.length < 3 || uniformSeedRates.length < 3) {
-        inferenceStatus = `Exploratory Welch df=${welch.df.toFixed(2)} (n_FT=${targetedSeedRates.length}, n_UC=${uniformSeedRates.length}; below pre-registered [42, 1337, 2026] schedule)`;
-      } else if (!seedScheduleCompliant) {
-        inferenceStatus = `Exploratory Welch df=${welch.df.toFixed(2)} (unregistered seed schedule FT=[${targetedSeeds.join(',')}], UC=[${uniformSeeds.join(',')}]; expected [42, 1337, 2026])`;
+        statisticalTestStatus = 'Zero variance';
+        confirmatoryStatus = 'Descriptive only';
+        inferenceStatus = 'Zero variance across seeds (Welch test undefined)';
       } else {
-        inferenceStatus = `Confirmatory Welch df=${welch.df.toFixed(2)} (pre-registered seeds [42, 1337, 2026])`;
+        statisticalTestStatus = 'Welch evaluated';
+
+        const complianceCaveats: string[] = [];
+        if (targetedSeedRates.length < 3 || uniformSeedRates.length < 3) {
+          complianceCaveats.push(
+            `n_FT=${targetedSeedRates.length}, n_UC=${uniformSeedRates.length}; below pre-registered [42, 1337, 2026] schedule`,
+          );
+        } else if (!seedScheduleCompliant) {
+          complianceCaveats.push(
+            `unregistered seed schedule FT=[${targetedSeeds.join(',')}], UC=[${uniformSeeds.join(',')}]; expected [42, 1337, 2026]`,
+          );
+        }
+        if (!budgetParityPassed) {
+          complianceCaveats.push(
+            `measured budget parity not verified (${budgetCompliance.issues.length} issue${budgetCompliance.issues.length === 1 ? '' : 's'})`,
+          );
+        }
+
+        if (endpointTier !== 'PRIMARY') {
+          confirmatoryStatus = 'Exploratory (non-confirmatory)';
+          inferenceStatus =
+            complianceCaveats.length === 0
+              ? `Exploratory Welch df=${welch.df.toFixed(2)} (off-target cluster breakdown; not a registered endpoint)`
+              : `Exploratory Welch df=${welch.df.toFixed(2)} (off-target cluster breakdown; not a registered endpoint; ${complianceCaveats.join('; ')})`;
+        } else if (complianceCaveats.length > 0) {
+          confirmatoryStatus = 'Exploratory (non-confirmatory)';
+          inferenceStatus = `Exploratory Welch df=${welch.df.toFixed(2)} (${complianceCaveats.join('; ')})`;
+        } else {
+          confirmatoryStatus = 'Confirmatory';
+          inferenceStatus = `Confirmatory Welch df=${welch.df.toFixed(2)} (pre-registered seeds [42, 1337, 2026]; measured budget parity verified)`;
+        }
       }
     }
 
@@ -160,6 +200,9 @@ export function computeClusterStatistics(
       targetedSeeds,
       uniformSeeds,
       seedScheduleCompliant,
+      budgetParityPassed,
+      statisticalTestStatus,
+      confirmatoryStatus,
       targetedSeedRates,
       uniformSeedRates,
       targetedMean,
