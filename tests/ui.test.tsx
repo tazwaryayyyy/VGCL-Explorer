@@ -4,8 +4,8 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import App from '../src/App';
 import { EmpiricalResults } from '../src/components/EmpiricalResults';
-import { EMPIRICAL_V2_SCHEMA_FIXTURE } from '../src/data/fixtures/empiricalV2Fixture';
-import { EmpiricalRunV2 } from '../src/types/vgcl';
+import { EMPIRICAL_V3_SCHEMA_FIXTURE } from '../src/data/fixtures/empiricalV3Fixture';
+import { EmpiricalRunV3 } from '../src/types/vgcl';
 
 beforeAll(() => {
   class ResizeObserverMock {
@@ -48,6 +48,7 @@ describe('VGCL Explorer UI & Interactive Workflows', () => {
     expect(
       screen.getByText('Targeted Scheduler vs. Uniform Accepted-Count Round-Robin'),
     ).toBeTruthy();
+    expect(screen.getByText(/Synthetic Probe Attribution Active/i)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Step' }));
     expect(screen.getByText('2 / 36')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Reset' }));
@@ -64,6 +65,8 @@ describe('VGCL Explorer UI & Interactive Workflows', () => {
     // Scenarios tab
     fireEvent.click(screen.getByRole('button', { name: 'Scenarios' }));
     expect(screen.getByText('Explicit-Assumption Scenario Sandbox')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Eight-Target Scenario Sweep' }));
+    expect(screen.getByText(/8-run suite: 1280/i)).toBeTruthy();
 
     // Empirical tab
     fireEvent.click(screen.getByRole('button', { name: 'Empirical' }));
@@ -89,9 +92,9 @@ describe('VGCL Explorer UI & Interactive Workflows', () => {
     expect(screen.getAllByRole('alert').length).toBeGreaterThanOrEqual(1);
   });
 
-  it('clears previously loaded empirical run when a subsequent import fails validation', async () => {
+  it('displays v3 metadata, clears loaded run on oversized upload without calling file.text(), and handles read errors', async () => {
     const Harness: React.FC = () => {
-      const [run, setRun] = React.useState<EmpiricalRunV2 | null>(null);
+      const [run, setRun] = React.useState<EmpiricalRunV3 | null>(null);
       return (
         <div>
           <div data-testid="loaded-status">{run ? run.experimentIdentity.runId : 'none'}</div>
@@ -103,26 +106,47 @@ describe('VGCL Explorer UI & Interactive Workflows', () => {
     render(<Harness />);
     expect(screen.getByTestId('loaded-status').textContent).toBe('none');
 
-    // Load valid fixture first
-    fireEvent.click(screen.getByRole('button', { name: 'Inspect v2 Schema Fixture' }));
+    // Load valid v3 fixture first
+    fireEvent.click(screen.getByRole('button', { name: 'Inspect v3 Schema Fixture' }));
     expect(screen.getByTestId('loaded-status').textContent).toBe(
-      EMPIRICAL_V2_SCHEMA_FIXTURE.experimentIdentity.runId,
+      EMPIRICAL_V3_SCHEMA_FIXTURE.experimentIdentity.runId,
     );
+    expect(screen.getByText(/Qwen\/Qwen2\.5-1\.5B-Instruct/)).toBeTruthy();
+    expect(screen.getByText('PRIMARY')).toBeTruthy();
     expect(screen.getByText('Cohen d')).toBeTruthy();
     expect(screen.getByText('Hedges g')).toBeTruthy();
 
-    // Directly upload an invalid replacement .json file while the valid run is loaded:
-    // loadedRun must clear immediately and show the Import Rejected alert.
     const fileInput = document.querySelector('input[type="file"]') as HTMLInputElement;
     expect(fileInput).toBeTruthy();
-    const invalidFile = {
-      size: 40,
-      text: async () => '{"schemaVersion":"vgcl.empirical.v1"}',
+
+    // 1. Oversized file must be rejected BEFORE file.text() is called, and must clear loadedRun
+    const textSpy = vi.fn(async () => '{}');
+    const oversizedFile = {
+      size: 6 * 1024 * 1024,
+      text: textSpy,
     } as unknown as File;
-    fireEvent.change(fileInput, { target: { files: [invalidFile] } });
+    fireEvent.change(fileInput, { target: { files: [oversizedFile] } });
     await vi.waitFor(() => {
       expect(screen.getByTestId('loaded-status').textContent).toBe('none');
       expect(screen.getByRole('alert').textContent).toContain('Import Rejected');
+    });
+    expect(textSpy).not.toHaveBeenCalled();
+
+    // Re-load valid v3 fixture, then simulate file.text() rejection
+    fireEvent.click(screen.getByRole('button', { name: 'Inspect v3 Schema Fixture' }));
+    expect(screen.getByTestId('loaded-status').textContent).toBe(
+      EMPIRICAL_V3_SCHEMA_FIXTURE.experimentIdentity.runId,
+    );
+    const unreadableFile = {
+      size: 128,
+      text: async () => {
+        throw new Error('Disk read error');
+      },
+    } as unknown as File;
+    fireEvent.change(fileInput, { target: { files: [unreadableFile] } });
+    await vi.waitFor(() => {
+      expect(screen.getByTestId('loaded-status').textContent).toBe('none');
+      expect(screen.getByRole('alert').textContent).toContain('Disk read error');
     });
   });
 });

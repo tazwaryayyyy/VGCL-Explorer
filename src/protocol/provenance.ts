@@ -4,14 +4,23 @@ import { ProtocolSnapshot, ProvenanceStatus, SourceReference } from '../types/vg
 export const PROTOCOL_SNAPSHOT = snapshotJson as ProtocolSnapshot;
 
 /**
- * Returns the plain pinned upstream file URL without inventing unsupported symbol line anchors.
+ * Returns the pinned upstream GitHub URL, appending a verified `#L<line>` anchor
+ * only when an exact integer line number is present on the SourceReference.
  */
 export function buildUpstreamSourceUrl(ref: SourceReference): string {
-  return `https://github.com/${ref.repository}/blob/${ref.commit}/${ref.file}`;
+  const base = `https://github.com/${ref.repository}/blob/${ref.commit}/${ref.file}`;
+  if (ref.line !== undefined && Number.isInteger(ref.line) && ref.line > 0) {
+    return `${base}#L${ref.line}`;
+  }
+  return base;
 }
 
 export function formatSourceCitation(ref: SourceReference): string {
-  return ref.symbol ? `${ref.file} (${ref.symbol})` : ref.file;
+  const fileWithLine =
+    ref.line !== undefined && Number.isInteger(ref.line) && ref.line > 0
+      ? `${ref.file}:${ref.line}`
+      : ref.file;
+  return ref.symbol ? `${fileWithLine} (${ref.symbol})` : fileWithLine;
 }
 
 export const PROVENANCE_STATUS_META: Record<

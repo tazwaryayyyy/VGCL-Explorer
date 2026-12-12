@@ -173,7 +173,9 @@ export const ProtocolExplorer: React.FC = () => {
                     {`${zone.provenanceStatus.toUpperCase()} · ${stepCount} STEP${stepCount > 1 ? 'S' : ''}`}
                   </text>
                   <text x={x + 14} y={54} className="text-[13px] font-semibold fill-slate-900">
-                    {zone.title.replace(/^Zone \d · /, '')}
+                    {zone.title
+                      .replace(/^Zone \d · /, '')
+                      .replace(/\s*\(Pre-registered, Not Completed\)$/, '')}
                   </text>
                   <text x={x + 14} y={78} className="text-[11px] fill-slate-600">
                     {zone.executionEnvironment}

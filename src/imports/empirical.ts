@@ -1,10 +1,11 @@
 import Ajv2020 from 'ajv/dist/2020';
 import addFormats from 'ajv-formats';
-import schemaJson from '../../schemas/vgcl.empirical.v2.schema.json';
+import schemaJson from '../../schemas/vgcl.empirical.v3.schema.json';
 import { CANONICAL_CLUSTER_IDS } from '../protocol/clusters';
-import { EmpiricalRunV2, ProvenanceVerificationState } from '../types/vgcl';
+import { CANONICAL_STAGE_BY_METRIC_ID } from './budgets';
+import { EmpiricalRunV3, ProvenanceVerificationState } from '../types/vgcl';
 
-const MAX_IMPORT_BYTES = 5 * 1024 * 1024;
+export const MAX_EMPIRICAL_IMPORT_BYTES = 5 * 1024 * 1024;
 
 const ajv = new Ajv2020({ allErrors: true, strict: false });
 addFormats(ajv);
@@ -12,17 +13,21 @@ const validateSchema = ajv.compile(schemaJson);
 
 export interface EmpiricalImportValidationResult {
   valid: boolean;
-  data: EmpiricalRunV2 | null;
+  data: EmpiricalRunV3 | null;
   errors: string[];
   provenanceState: ProvenanceVerificationState;
 }
 
-export function validateEmpiricalV2Payload(
+export function validateEmpiricalV3Payload(
   rawJson: string,
   byteLength?: number,
 ): EmpiricalImportValidationResult {
-  const actualBytes =
-    byteLength ?? new TextEncoder().encode(rawJson).length;
+  const actualUtf8Bytes = new TextEncoder().encode(rawJson).length;
+  const reportedBytes =
+    typeof byteLength === 'number' && Number.isFinite(byteLength) && byteLength >= 0
+      ? byteLength
+      : 0;
+  const effectiveBytes = Math.max(actualUtf8Bytes, reportedBytes);
 
   const baseProvenance: ProvenanceVerificationState = {
     schemaValid: false,
@@ -32,12 +37,12 @@ export function validateEmpiricalV2Payload(
       'Local browser validation checks schema and internal consistency only; remote provenance authentication requires independent upstream verification.',
   };
 
-  if (actualBytes > MAX_IMPORT_BYTES) {
+  if (effectiveBytes > MAX_EMPIRICAL_IMPORT_BYTES) {
     return {
       valid: false,
       data: null,
       errors: [
-        `Import exceeds maximum allowed size of ${MAX_IMPORT_BYTES / (1024 * 1024)} MB.`,
+        `Import exceeds maximum allowed size of ${MAX_EMPIRICAL_IMPORT_BYTES / (1024 * 1024)} MB.`,
       ],
       provenanceState: baseProvenance,
     };
@@ -57,6 +62,22 @@ export function validateEmpiricalV2Payload(
     };
   }
 
+  if (
+    parsed !== null &&
+    typeof parsed === 'object' &&
+    'schemaVersion' in parsed &&
+    (parsed as { schemaVersion?: unknown }).schemaVersion === 'vgcl.empirical.v2'
+  ) {
+    return {
+      valid: false,
+      data: null,
+      errors: [
+        'Schema /: deprecated schemaVersion "vgcl.empirical.v2" is rejected; migrate export to "vgcl.empirical.v3" (40-char commitSha, structured fineTuningConfig object, and canonical stageBudgets.metricId).',
+      ],
+      provenanceState: baseProvenance,
+    };
+  }
+
   const schemaOk = Boolean(validateSchema(parsed));
   if (!schemaOk) {
     const schemaErrors = (validateSchema.errors ?? []).map((err) => {
@@ -71,8 +92,25 @@ export function validateEmpiricalV2Payload(
     };
   }
 
-  const data = parsed as EmpiricalRunV2;
+  const data = parsed as EmpiricalRunV3;
   const semanticErrors: string[] = [];
+
+  // 0. Check non-blank identity fields
+  const requiredNonBlankIdentity: [string, string][] = [
+    ['runId', data.experimentIdentity.runId],
+    ['sourceRepository', data.experimentIdentity.sourceRepository],
+    ['experimentFreezeRef', data.experimentIdentity.experimentFreezeRef],
+    ['generatorModel', data.experimentIdentity.generatorModel],
+    ['baseModel', data.experimentIdentity.baseModel],
+    ['tokenizerId', data.experimentIdentity.tokenizerId],
+    ['datasetSplitId', data.experimentIdentity.datasetSplitId],
+    ['evaluationPolicy', data.experimentIdentity.evaluationPolicy],
+  ];
+  for (const [field, val] of requiredNonBlankIdentity) {
+    if (!val.trim()) {
+      semanticErrors.push(`experimentIdentity.${field} must not be blank.`);
+    }
+  }
 
   // 1. Verify baselineEvaluations: unique (evaluationDataset, evaluationCluster) and complete 8-cluster coverage per dataset
   const baselineByDataset = new Map<string, Set<string>>();
@@ -230,15 +268,22 @@ export function validateEmpiricalV2Payload(
     }
   }
 
-  // 4. Verify stageBudgets: finite >= 0, status/null consistency, no duplicates, unit consistency across arms
+  // 4. Verify stageBudgets: canonical (metricId, stage) consistency, unique (metricId, condition), finite >= 0, status/null consistency, unit consistency
   const seenBudgetKeys = new Set<string>();
-  const unitByStageMetric = new Map<string, string>();
+  const unitByMetricId = new Map<string, string>();
 
   for (const entry of data.stageBudgets) {
-    const budgetKey = `${entry.stage}::${entry.condition}::${entry.metricName.trim()}`;
+    const expectedStage = CANONICAL_STAGE_BY_METRIC_ID[entry.metricId];
+    if (expectedStage !== entry.stage) {
+      semanticErrors.push(
+        `Stage budget metricId "${entry.metricId}" belongs to stage "${expectedStage}", not "${entry.stage}".`,
+      );
+    }
+
+    const budgetKey = `${entry.metricId}::${entry.condition}`;
     if (seenBudgetKeys.has(budgetKey)) {
       semanticErrors.push(
-        `Duplicate stage budget entry for (${entry.stage}, ${entry.condition}, ${entry.metricName}).`,
+        `Duplicate stage budget entry for (${entry.metricId}, ${entry.condition}).`,
       );
     }
     seenBudgetKeys.add(budgetKey);
@@ -246,28 +291,27 @@ export function validateEmpiricalV2Payload(
     if (entry.value !== null) {
       if (!Number.isFinite(entry.value) || entry.value < 0) {
         semanticErrors.push(
-          `Stage budget value for ${entry.stage}/${entry.metricName} (${entry.condition}) must be finite and >= 0.`,
+          `Stage budget value for ${entry.metricId} (${entry.condition}) must be finite and >= 0.`,
         );
       }
       if (entry.status === 'Not recorded') {
         semanticErrors.push(
-          `Stage budget ${entry.stage}/${entry.metricName} (${entry.condition}) has status "Not recorded" but non-null value (${entry.value}).`,
+          `Stage budget ${entry.metricId} (${entry.condition}) has status "Not recorded" but non-null value (${entry.value}).`,
         );
       }
     } else if (entry.status !== 'Not recorded') {
       semanticErrors.push(
-        `Stage budget ${entry.stage}/${entry.metricName} (${entry.condition}) has status "${entry.status}" but null value.`,
+        `Stage budget ${entry.metricId} (${entry.condition}) has status "${entry.status}" but null value.`,
       );
     }
 
-    const metricKey = `${entry.stage}::${entry.metricName.trim().toLowerCase()}`;
     const trimmedUnit = entry.unit.trim();
-    const existingUnit = unitByStageMetric.get(metricKey);
+    const existingUnit = unitByMetricId.get(entry.metricId);
     if (existingUnit === undefined) {
-      unitByStageMetric.set(metricKey, trimmedUnit);
+      unitByMetricId.set(entry.metricId, trimmedUnit);
     } else if (existingUnit !== trimmedUnit) {
       semanticErrors.push(
-        `Unit mismatch for ${entry.stage}/${entry.metricName}: "${existingUnit}" vs "${trimmedUnit}".`,
+        `Unit mismatch for ${entry.metricId}: "${existingUnit}" vs "${trimmedUnit}".`,
       );
     }
   }

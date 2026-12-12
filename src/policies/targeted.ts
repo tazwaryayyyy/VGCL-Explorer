@@ -12,13 +12,15 @@ import {
  * Reproduces upstream targeted_generation.py::SubtypeScheduler.select:
  * - Persisted accepted counts determine the least-represented subtype stratum.
  * - Fresh scheduler-local counters (initialized to 0 per invocation) determine
- *   never-attempted priority and observed approval rate r_s = approved / attempts.
+ *   never-attempted priority and unrounded approval rate r_s = approved / attempts.
+ * - Weighted selection uses unrounded w_s = 1.0 + 0.5 * r_s and strict `<` cumulative
+ *   threshold matching CPython bisect/random.choices semantics.
  */
 export function selectTargetedSubtype(
   targetCluster: ClusterId,
   persistedAccepted: PersistedAcceptedCounts,
   schedulerLocal: SchedulerLocalState,
-  rng: () => number,
+  schedulerRng: () => number,
 ): TargetedSelectionTrace {
   const compatibleSubtypes = getCompatibleSubtypesForCluster(targetCluster);
   if (compatibleSubtypes.length === 0) {
@@ -54,8 +56,8 @@ export function selectTargetedSubtype(
     const localStats = schedulerLocal[s];
     const rate =
       localStats.attempts > 0 ? localStats.approved / localStats.attempts : 0;
-    approvalRatesBySubtype[s] = Number(rate.toFixed(4));
-    weightsBySubtype[s] = Number((1 + 0.5 * rate).toFixed(4));
+    approvalRatesBySubtype[s] = rate;
+    weightsBySubtype[s] = 1.0 + 0.5 * rate;
   }
 
   let selectedSubtype: SubtypeId;
@@ -66,16 +68,16 @@ export function selectTargetedSubtype(
     selectedSubtype = neverAttemptedEligible[0];
   } else {
     const totalWeight = eligiblePool.reduce(
-      (sum, s) => sum + (weightsBySubtype[s] ?? 1),
+      (sum, s) => sum + (weightsBySubtype[s] ?? 1.0),
       0,
     );
-    randomDraw = rng();
+    randomDraw = schedulerRng();
     const threshold = randomDraw * totalWeight;
     let cumulative = 0;
     selectedSubtype = eligiblePool[eligiblePool.length - 1];
     for (const s of eligiblePool) {
-      cumulative += weightsBySubtype[s] ?? 1;
-      if (threshold <= cumulative) {
+      cumulative += weightsBySubtype[s] ?? 1.0;
+      if (threshold < cumulative) {
         selectedSubtype = s;
         break;
       }

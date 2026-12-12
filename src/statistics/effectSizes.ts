@@ -13,7 +13,7 @@ export function sampleStandardDeviation(values: number[]): number | null {
 
 /**
  * Primary pre-registered standardized mean difference: Cohen's d.
- * Returns null if either sample has < 2 observations or pooled variance is 0.
+ * Returns full-precision float (or null if either sample has < 2 observations or pooled variance is 0).
  */
 export function computeCohensD(
   treatment: number[],
@@ -34,12 +34,12 @@ export function computeCohensD(
   if (pooledVar <= 0) return null;
 
   const pooledSd = Math.sqrt(pooledVar);
-  return Number(((m1 - m2) / pooledSd).toFixed(4));
+  return (m1 - m2) / pooledSd;
 }
 
 /**
  * Small-sample bias-corrected Hedges' g (reported supplementary to Cohen's d).
- * Returns null if either sample has < 2 observations or pooled variance is 0.
+ * Uses exact unrounded Cohen's d before applying J(df) correction.
  */
 export function computeHedgesG(
   treatment: number[],
@@ -49,7 +49,7 @@ export function computeHedgesG(
   if (d === null) return null;
   const df = treatment.length + control.length - 2;
   const correction = 1 - 3 / (4 * df - 1);
-  return Number((d * correction).toFixed(4));
+  return d * correction;
 }
 
 function logGamma(z: number): number {
@@ -69,10 +69,14 @@ function logGamma(z: number): number {
   return -tmp + Math.log((2.506628274631 * ser) / x);
 }
 
+/**
+ * Continued fraction for regularized incomplete beta I_x(a, b).
+ * Precision parameters (eps = 3e-14, fpmin = 1e-300) match upstream statistical_analysis.py.
+ */
 function betacf(a: number, b: number, x: number): number {
   const maxIter = 200;
-  const eps = 3e-7;
-  const fpmin = 1e-30;
+  const eps = 3.0e-14;
+  const fpmin = 1.0e-300;
   const qab = a + b;
   const qap = a + 1;
   const qam = a - 1;
@@ -147,15 +151,11 @@ export function welchTTest(
     Math.max(0, regularizedIncompleteBeta(df / 2, 0.5, x)),
   );
 
-  return {
-    t: Number(t.toFixed(4)),
-    df: Number(df.toFixed(2)),
-    pValue: Number(pValue.toFixed(6)),
-  };
+  return { t, df, pValue };
 }
 
 /**
- * Holm-Bonferroni step-down adjusted p-values preserving input order.
+ * Holm-Bonferroni step-down adjusted p-values preserving input order at full precision.
  */
 export function holmBonferroniAdjust(
   pValues: (number | null)[],
@@ -174,7 +174,7 @@ export function holmBonferroniAdjust(
   validIndices.forEach((item, rank) => {
     const scaled = Math.min(1, item.p * (m - rank));
     runningMax = Math.max(runningMax, scaled);
-    adjusted[item.idx] = Number(runningMax.toFixed(6));
+    adjusted[item.idx] = runningMax;
   });
 
   return adjusted;

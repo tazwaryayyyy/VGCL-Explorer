@@ -2,7 +2,8 @@ import { CANONICAL_CLUSTER_IDS } from '../protocol/clusters';
 import {
   ClusterId,
   EmpiricalClusterStatisticalRow,
-  EmpiricalRunV2,
+  EmpiricalRunV3,
+  EndpointTier,
 } from '../types/vgcl';
 import {
   computeCohensD,
@@ -13,7 +14,7 @@ import {
   welchTTest,
 } from './effectSizes';
 
-export function getAvailableEvaluationDatasets(run: EmpiricalRunV2): string[] {
+export function getAvailableEvaluationDatasets(run: EmpiricalRunV3): string[] {
   const set = new Set<string>();
   for (const b of run.baselineEvaluations) {
     set.add(b.evaluationDataset.trim());
@@ -24,7 +25,7 @@ export function getAvailableEvaluationDatasets(run: EmpiricalRunV2): string[] {
   return Array.from(set);
 }
 
-export function getAvailableInterventionClusters(run: EmpiricalRunV2): ClusterId[] {
+export function getAvailableInterventionClusters(run: EmpiricalRunV3): ClusterId[] {
   const set = new Set<ClusterId>();
   for (const c of run.conditions) {
     if (c.policy === 'failure_targeted' && c.targetCluster !== null) {
@@ -35,7 +36,7 @@ export function getAvailableInterventionClusters(run: EmpiricalRunV2): ClusterId
 }
 
 function aggregateRatesBySeed(
-  observations: EmpiricalRunV2['observations'],
+  observations: EmpiricalRunV3['observations'],
 ): number[] {
   const bySeed = new Map<number, { successes: number; trials: number }>();
   for (const o of observations) {
@@ -47,16 +48,16 @@ function aggregateRatesBySeed(
   return Array.from(bySeed.entries())
     .sort(([a], [b]) => a - b)
     .filter(([, counts]) => counts.trials > 0)
-    .map(([, counts]) => Number((counts.successes / counts.trials).toFixed(6)));
+    .map(([, counts]) => counts.successes / counts.trials);
 }
 
 /**
  * Computes dataset- and intervention-scoped statistical comparison across all 8 evaluation clusters.
  * Never pools observations across distinct evaluationDatasets or distinct targeted interventions.
- * Missing observations or baselines remain null rather than collapsing to 0.
+ * Holm-Bonferroni adjustment is applied within each EndpointTier (PRIMARY vs SECONDARY), matching upstream statistical_analysis.py.
  */
 export function computeClusterStatistics(
-  run: EmpiricalRunV2,
+  run: EmpiricalRunV3,
   evaluationDataset?: string,
   interventionCluster?: ClusterId,
 ): EmpiricalClusterStatisticalRow[] {
@@ -74,10 +75,11 @@ export function computeClusterStatistics(
     }
   }
 
-  const rawRows = CANONICAL_CLUSTER_IDS.map((evalCluster) => {
+  const rawRows: EmpiricalClusterStatisticalRow[] = CANONICAL_CLUSTER_IDS.map((evalCluster) => {
+    const endpointTier: EndpointTier =
+      evalCluster === selectedIntervention ? 'PRIMARY' : 'SECONDARY';
     const rawBaseline = baselineByCluster.get(evalCluster);
-    const baselineRate =
-      rawBaseline !== undefined ? Number(rawBaseline.toFixed(4)) : null;
+    const baselineRate = rawBaseline !== undefined ? rawBaseline : null;
 
     const targetedSeedRates = aggregateRatesBySeed(
       run.observations.filter(
@@ -98,18 +100,13 @@ export function computeClusterStatistics(
       ),
     );
 
-    const tMeanRaw = mean(targetedSeedRates);
-    const tSdRaw = sampleStandardDeviation(targetedSeedRates);
-    const uMeanRaw = mean(uniformSeedRates);
-    const uSdRaw = sampleStandardDeviation(uniformSeedRates);
-
-    const targetedMean = tMeanRaw !== null ? Number(tMeanRaw.toFixed(4)) : null;
-    const targetedSd = tSdRaw !== null ? Number(tSdRaw.toFixed(4)) : null;
-    const uniformMean = uMeanRaw !== null ? Number(uMeanRaw.toFixed(4)) : null;
-    const uniformSd = uSdRaw !== null ? Number(uSdRaw.toFixed(4)) : null;
+    const targetedMean = mean(targetedSeedRates);
+    const targetedSd = sampleStandardDeviation(targetedSeedRates);
+    const uniformMean = mean(uniformSeedRates);
+    const uniformSd = sampleStandardDeviation(uniformSeedRates);
     const absoluteDifference =
-      tMeanRaw !== null && uMeanRaw !== null
-        ? Number((tMeanRaw - uMeanRaw).toFixed(4))
+      targetedMean !== null && uniformMean !== null
+        ? targetedMean - uniformMean
         : null;
 
     const cohensD = computeCohensD(targetedSeedRates, uniformSeedRates);
@@ -119,11 +116,13 @@ export function computeClusterStatistics(
     let inferenceStatus = 'Missing observations for scope';
     if (targetedSeedRates.length > 0 || uniformSeedRates.length > 0) {
       if (targetedSeedRates.length < 2 || uniformSeedRates.length < 2) {
-        inferenceStatus = `Descriptive only (n_FT=${targetedSeedRates.length}, n_UC=${uniformSeedRates.length}; >= 2 seeds required)`;
+        inferenceStatus = `Descriptive only (n_FT=${targetedSeedRates.length}, n_UC=${uniformSeedRates.length}; >= 2 seeds required for Welch, 3 pre-registered)`;
       } else if (welch === null) {
         inferenceStatus = 'Zero variance across seeds';
+      } else if (targetedSeedRates.length < 3 || uniformSeedRates.length < 3) {
+        inferenceStatus = `Exploratory Welch df=${welch.df.toFixed(2)} (n_FT=${targetedSeedRates.length}, n_UC=${uniformSeedRates.length}; below 3-seed pre-registered minimum)`;
       } else {
-        inferenceStatus = `Welch df=${welch.df} (n_FT=${targetedSeedRates.length}, n_UC=${uniformSeedRates.length})`;
+        inferenceStatus = `Confirmatory Welch df=${welch.df.toFixed(2)} (n_FT=${targetedSeedRates.length}, n_UC=${uniformSeedRates.length})`;
       }
     }
 
@@ -131,6 +130,7 @@ export function computeClusterStatistics(
       evaluationDataset: selectedDataset,
       interventionCluster: selectedIntervention,
       evaluationCluster: evalCluster,
+      endpointTier,
       baselineRate,
       targetedSeedRates,
       uniformSeedRates,
@@ -144,24 +144,32 @@ export function computeClusterStatistics(
       welchT: welch?.t ?? null,
       welchDf: welch?.df ?? null,
       rawPValue: welch?.pValue ?? null,
-      holmAdjustedPValue: null as number | null,
+      holmAdjustedPValue: null,
       inferenceStatus,
     };
   });
 
-  const holmAdjusted = holmBonferroniAdjust(rawRows.map((r) => r.rawPValue));
-  return rawRows.map((row, idx) => ({
-    ...row,
-    holmAdjustedPValue: holmAdjusted[idx],
-  }));
+  // Apply Holm-Bonferroni multiplicity correction strictly within each endpoint tier (PRIMARY vs SECONDARY)
+  for (const tier of ['PRIMARY', 'SECONDARY'] as const) {
+    const tierIndices = rawRows
+      .map((r, idx) => (r.endpointTier === tier ? idx : -1))
+      .filter((idx) => idx >= 0);
+    if (tierIndices.length === 0) continue;
+    const adjusted = holmBonferroniAdjust(tierIndices.map((idx) => rawRows[idx].rawPValue));
+    tierIndices.forEach((rowIdx, pos) => {
+      rawRows[rowIdx].holmAdjustedPValue = adjusted[pos];
+    });
+  }
+
+  return rawRows;
 }
 
 /**
  * Computes the 8x8 empirical transfer matrix M[k, j] = mean_seed(P(Solve(E_j) | C_k)) - P(Solve(E_j) | Base)
- * strictly scoped to a single evaluationDataset. Unprobed interventions or missing baselines remain null.
+ * strictly scoped to a single evaluationDataset at full precision. Unprobed interventions or missing baselines remain null.
  */
 export function computeEmpiricalTransferMatrix(
-  run: EmpiricalRunV2,
+  run: EmpiricalRunV3,
   evaluationDataset?: string,
 ): (number | null)[][] {
   const availableDatasets = getAvailableEvaluationDatasets(run);
@@ -192,7 +200,7 @@ export function computeEmpiricalTransferMatrix(
       const ftMean = mean(seedRates);
       if (ftMean === null) return null;
 
-      return Number((ftMean - baseRate).toFixed(4));
+      return ftMean - baseRate;
     }),
   );
 }

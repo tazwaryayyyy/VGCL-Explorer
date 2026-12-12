@@ -7,10 +7,15 @@ import {
   evaluateBudgetParity,
   mapEmpiricalBudgetsToLedger,
 } from '../imports/budgets';
-import { EmpiricalRunV2, MeasurementStatus, ParityVerdict } from '../types/vgcl';
+import {
+  CanonicalBudgetMetricId,
+  EmpiricalRunV3,
+  MeasurementStatus,
+  ParityVerdict,
+} from '../types/vgcl';
 
 interface BudgetInspectorProps {
-  importedEmpiricalRun: EmpiricalRunV2 | null;
+  importedEmpiricalRun: EmpiricalRunV3 | null;
 }
 
 const STATUS_BADGE: Record<MeasurementStatus, string> = {
@@ -74,16 +79,21 @@ export const BudgetInspector: React.FC<BudgetInspectorProps> = ({
       const ucItems = activeMetrics.filter(
         (m) => m.stage === stage.id && m.condition === 'uniform_control',
       );
-      const names = Array.from(
-        new Set([...ftItems.map((i) => i.metricName), ...ucItems.map((i) => i.metricName)]),
+      const ids: CanonicalBudgetMetricId[] = Array.from(
+        new Set([...ftItems.map((i) => i.id), ...ucItems.map((i) => i.id)]),
       );
       return {
         stage,
-        rows: names.map((name) => ({
-          metricName: name,
-          ft: ftItems.find((i) => i.metricName === name),
-          uc: ucItems.find((i) => i.metricName === name),
-        })),
+        rows: ids.map((id) => {
+          const ft = ftItems.find((i) => i.id === id);
+          const uc = ucItems.find((i) => i.id === id);
+          return {
+            id,
+            metricName: ft?.metricName ?? uc?.metricName ?? id,
+            ft,
+            uc,
+          };
+        }),
       };
     });
   }, [activeMetrics]);
@@ -100,9 +110,10 @@ export const BudgetInspector: React.FC<BudgetInspectorProps> = ({
             Budget Parity & Resource Accounting
           </h1>
           <p className="mt-1.5 text-sm leading-relaxed text-slate-600">
-            Tracks operational and compute measurements across all eight pipeline stages. Missing
-            measurements remain explicitly Not recorded, unit mismatches are rejected, and
-            illustrative or estimated numbers can never masquerade as Measured parity.
+            Tracks operational and compute measurements across all eight pipeline stages using
+            canonical metric identifiers. Missing measurements remain explicitly Not recorded, unit
+            mismatches are rejected, and illustrative or estimated numbers can never masquerade as
+            Measured parity.
           </p>
         </div>
 
@@ -146,7 +157,7 @@ export const BudgetInspector: React.FC<BudgetInspectorProps> = ({
           <span className="font-semibold text-slate-900">No PipelineMetrics Run Loaded:</span>{' '}
           All operational and training resource metrics are currently{' '}
           <span className="font-mono">Not recorded</span>. Import a validated{' '}
-          <span className="font-mono">vgcl.empirical.v2</span> export in the Empirical tab to inspect
+          <span className="font-mono">vgcl.empirical.v3</span> export in the Empirical tab to inspect
           recorded run budgets.
         </div>
       )}
@@ -211,7 +222,7 @@ export const BudgetInspector: React.FC<BudgetInspectorProps> = ({
             Stage-by-Stage Resource Ledger
           </h2>
           <p className="text-xs text-slate-500">
-            Every metric exposes value, unit, condition, source, measurement stage, and status (Measured / Estimated / Illustrative / Not recorded).
+            Every metric exposes canonical ID, value, unit, condition, source, measurement stage, and status (Measured / Estimated / Illustrative / Not recorded).
           </p>
         </div>
 
@@ -242,11 +253,14 @@ export const BudgetInspector: React.FC<BudgetInspectorProps> = ({
                     );
                   };
                   return (
-                    <tr key={`${stage.id}-${row.metricName}`}>
+                    <tr key={`${stage.id}-${row.id}`}>
                       <td className="py-3 pr-4 font-medium text-slate-900">
                         {rIdx === 0 ? stage.label : ''}
                       </td>
-                      <td className="py-3 pr-4 text-slate-700">{row.metricName}</td>
+                      <td className="py-3 pr-4 text-slate-700">
+                        <div>{row.metricName}</div>
+                        <div className="font-mono text-[10px] text-slate-400">{row.id}</div>
+                      </td>
                       <td className="py-3 pr-4">{formatVal(row.ft)}</td>
                       <td className="py-3 pr-4">{formatVal(row.uc)}</td>
                       <td className="py-3 pr-4">

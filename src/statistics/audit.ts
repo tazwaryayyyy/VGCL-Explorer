@@ -1,4 +1,4 @@
-import { ClusterId, EmpiricalRunV2 } from '../types/vgcl';
+import { ClusterId, EmpiricalRunV3 } from '../types/vgcl';
 import {
   getAvailableEvaluationDatasets,
   getAvailableInterventionClusters,
@@ -12,7 +12,7 @@ export interface StatisticalAuditReport {
 }
 
 export function buildStatisticalAudit(
-  run: EmpiricalRunV2,
+  run: EmpiricalRunV3,
   evaluationDataset?: string,
   interventionCluster?: ClusterId,
 ): StatisticalAuditReport {
@@ -42,8 +42,9 @@ export function buildStatisticalAudit(
   );
 
   const limitations: string[] = [
-    `Active scope (${activeDataset ?? 'none'}, ${activeIntervention ?? 'none'}): ${ftSeeds.size} Failure-Targeted seeds vs ${ucSeeds.size} Uniform Control seeds (pre-registered design specifies 3 seeds per arm; small-n Welch tests have low statistical power).`,
+    `Active scope (${activeDataset ?? 'none'}, ${activeIntervention ?? 'none'}): ${ftSeeds.size} Failure-Targeted seeds vs ${ucSeeds.size} Uniform Control seeds (pre-registered design specifies 3 seeds [42, 1337, 2026] per arm; small-n Welch tests have low statistical power).`,
     "Primary standardized effect size is Cohen's d (pre-registered metric); Hedges' g is reported as a supplementary small-sample bias correction.",
+    'Holm-Bonferroni multiplicity adjustment is scoped separately within Endpoint Tiers: PRIMARY (the targeted intervention cluster) vs SECONDARY (the 7 non-targeted clusters), matching statistical_analysis.py.',
     'Baseline subtraction M[k,j] = mean_seed(p_ft(E_j | C_k)) - p_base(E_j) computes seed-averaged transfer strictly within a single evaluationDataset without pooling across benchmarks or folding baseline binomial uncertainty into single-arm intervals.',
   ];
 
@@ -55,7 +56,7 @@ export function buildStatisticalAudit(
 
   if (ftSeeds.size < 3 || ucSeeds.size < 3) {
     limitations.push(
-      'Fewer than 3 training seeds detected in the active comparison scope; confirmatory inference is incomplete.',
+      'Fewer than 3 training seeds detected in the active comparison scope; inference is marked exploratory rather than confirmatory.',
     );
   }
 

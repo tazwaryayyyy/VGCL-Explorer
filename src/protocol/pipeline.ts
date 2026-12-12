@@ -47,7 +47,7 @@ export const PIPELINE_STEPS: PipelineStepSpec[] = [
       'Generate a candidate problem statement, reference implementation, and test generator under either the failure-targeted or uniform control scheduler.',
     rules: [
       'Targeted mode fixes a target_cluster and selects a subtype from the least-accepted compatible stratum (with never-attempted priority and w_s = 1 + 0.5 r_s weighting).',
-      'Uniform mode selects subtype in round-robin order A–F indexed by the current accepted count.',
+      'Uniform mode selects subtype in round-robin order A–F indexed by the invocation-local primary accepted count (accepted = 0 at run start, batch_size = 1).',
       'Uses the two-pass generation procedure separating problem/oracle synthesis from differential test generation.',
     ],
     acceptanceConditions: [
@@ -65,7 +65,13 @@ export const PIPELINE_STEPS: PipelineStepSpec[] = [
         name: 'Default batch size',
         value: '1 (serial)',
         provenanceStatus: 'Implemented',
-        source: { repository: REPO, commit: COMMIT, file: 'targeted_generation.py' },
+        source: {
+          repository: REPO,
+          commit: COMMIT,
+          file: 'targeted_generation.py',
+          symbol: 'run_targeted_generation_pipeline',
+          line: 545,
+        },
       },
       {
         name: 'Weighting formula',
@@ -76,6 +82,7 @@ export const PIPELINE_STEPS: PipelineStepSpec[] = [
           commit: COMMIT,
           file: 'targeted_generation.py',
           symbol: 'SubtypeScheduler.select',
+          line: 249,
         },
       },
     ],
@@ -85,6 +92,7 @@ export const PIPELINE_STEPS: PipelineStepSpec[] = [
       commit: COMMIT,
       file: 'targeted_generation.py',
       symbol: 'SubtypeScheduler.select',
+      line: 249,
     },
   },
   {
@@ -120,6 +128,7 @@ export const PIPELINE_STEPS: PipelineStepSpec[] = [
           commit: COMMIT,
           file: 'syntax_repair.py',
           symbol: 'check_and_repair',
+          line: 154,
         },
       },
     ],
@@ -129,6 +138,7 @@ export const PIPELINE_STEPS: PipelineStepSpec[] = [
       commit: COMMIT,
       file: 'syntax_repair.py',
       symbol: 'check_and_repair',
+      line: 154,
     },
   },
   {
@@ -157,7 +167,13 @@ export const PIPELINE_STEPS: PipelineStepSpec[] = [
         name: 'AST similarity threshold',
         value: '< 0.85',
         provenanceStatus: 'Implemented',
-        source: { repository: REPO, commit: COMMIT, file: 'quality_gates.py' },
+        source: {
+          repository: REPO,
+          commit: COMMIT,
+          file: 'quality_gates.py',
+          symbol: 'check_reference_independence',
+          line: 30,
+        },
       },
     ],
     provenanceStatus: 'Implemented',
@@ -165,6 +181,8 @@ export const PIPELINE_STEPS: PipelineStepSpec[] = [
       repository: REPO,
       commit: COMMIT,
       file: 'quality_gates.py',
+      symbol: 'check_reference_independence',
+      line: 30,
     },
   },
   {
@@ -192,7 +210,13 @@ export const PIPELINE_STEPS: PipelineStepSpec[] = [
         name: 'Shared subtype domain',
         value: 'Types A–F (6 subtypes)',
         provenanceStatus: 'Implemented',
-        source: { repository: REPO, commit: COMMIT, file: 'targeted_generation.py' },
+        source: {
+          repository: REPO,
+          commit: COMMIT,
+          file: 'targeted_generation.py',
+          symbol: 'SUBTYPES',
+          line: 67,
+        },
       },
     ],
     provenanceStatus: 'Implemented',
@@ -201,6 +225,7 @@ export const PIPELINE_STEPS: PipelineStepSpec[] = [
       commit: COMMIT,
       file: 'targeted_generation.py',
       symbol: 'CLUSTER_SUBTYPE_COMPATIBILITY',
+      line: 134,
     },
   },
   {
@@ -235,6 +260,7 @@ export const PIPELINE_STEPS: PipelineStepSpec[] = [
           commit: COMMIT,
           file: 'oracle_refactor.py',
           symbol: 'VerificationOracle.verify',
+          line: 319,
         },
       },
     ],
@@ -244,6 +270,7 @@ export const PIPELINE_STEPS: PipelineStepSpec[] = [
       commit: COMMIT,
       file: 'oracle_refactor.py',
       symbol: 'VerificationOracle.verify',
+      line: 319,
     },
   },
   {
@@ -276,6 +303,7 @@ export const PIPELINE_STEPS: PipelineStepSpec[] = [
           commit: COMMIT,
           file: 'cfg_dedup.py',
           symbol: 'StructuralDeduplicationEngine',
+          line: 170,
         },
       },
     ],
@@ -285,6 +313,7 @@ export const PIPELINE_STEPS: PipelineStepSpec[] = [
       commit: COMMIT,
       file: 'cfg_dedup.py',
       symbol: 'StructuralDeduplicationEngine',
+      line: 170,
     },
   },
   {
@@ -427,6 +456,7 @@ export const PIPELINE_STEPS: PipelineStepSpec[] = [
           commit: COMMIT,
           file: 'failure_mapper.py',
           symbol: 'classify_failure',
+          line: 73,
         },
       },
     ],
@@ -436,6 +466,7 @@ export const PIPELINE_STEPS: PipelineStepSpec[] = [
       commit: COMMIT,
       file: 'failure_mapper.py',
       symbol: 'classify_failure',
+      line: 73,
     },
   },
   {
@@ -463,7 +494,13 @@ export const PIPELINE_STEPS: PipelineStepSpec[] = [
         name: 'Integrity check',
         value: 'SHA-256 content digest',
         provenanceStatus: 'Implemented',
-        source: { repository: REPO, commit: COMMIT, file: 'merge_probe_results.py' },
+        source: {
+          repository: REPO,
+          commit: COMMIT,
+          file: 'merge_probe_results.py',
+          symbol: 'merge_probe_results',
+          line: 340,
+        },
       },
     ],
     provenanceStatus: 'Implemented',
@@ -471,6 +508,8 @@ export const PIPELINE_STEPS: PipelineStepSpec[] = [
       repository: REPO,
       commit: COMMIT,
       file: 'merge_probe_results.py',
+      symbol: 'merge_probe_results',
+      line: 340,
     },
   },
 
@@ -501,7 +540,13 @@ export const PIPELINE_STEPS: PipelineStepSpec[] = [
         name: 'Reconciliation script',
         value: 'merge_probe_results.py',
         provenanceStatus: 'Implemented',
-        source: { repository: REPO, commit: COMMIT, file: 'merge_probe_results.py' },
+        source: {
+          repository: REPO,
+          commit: COMMIT,
+          file: 'merge_probe_results.py',
+          symbol: 'merge_probe_results',
+          line: 340,
+        },
       },
     ],
     provenanceStatus: 'Implemented',
@@ -509,6 +554,8 @@ export const PIPELINE_STEPS: PipelineStepSpec[] = [
       repository: REPO,
       commit: COMMIT,
       file: 'merge_probe_results.py',
+      symbol: 'merge_probe_results',
+      line: 340,
     },
   },
   {
@@ -521,14 +568,13 @@ export const PIPELINE_STEPS: PipelineStepSpec[] = [
       'Enforce strict inclusion criteria separating primary curriculum candidates from fallback/auxiliary or rejected records.',
     rules: [
       'Candidate must have passed Zone 1 verification and deduplication without fallback.',
-      'Base model must exhibit an observed failure on probing.',
-      'Targeted runs additionally verify cluster attribution consistency per condition rules.',
+      'Targeted runs verify VALIDATED cluster attribution and exception_type evidence; uniform control verifies NOT_APPLICABLE status and probe_result_hash.',
     ],
     acceptanceConditions: [
-      'Non-fallback verified candidate with observed base-model failure signal.',
+      'Non-fallback verified candidate satisfying condition-specific primary eligibility invariants.',
     ],
     rejectionConditions: [
-      'Fallback-generated candidate (routed to auxiliary, never primary), base model passed cleanly, or infra error.',
+      'Fallback-generated or unverified targeted candidate (routed to auxiliary, never primary), or oracle/dedup failure.',
     ],
     infrastructureFailureHandling:
       'Infrastructure failures are excluded without altering primary approval rates.',
@@ -536,17 +582,25 @@ export const PIPELINE_STEPS: PipelineStepSpec[] = [
       'Fallback-generated items passing checks are routed strictly to Auxiliary Curriculum, never Primary.',
     parameters: [
       {
-        name: 'Fallback isolation',
-        value: 'Excluded from primary curriculum',
+        name: 'Eligibility gate',
+        value: 'quality_gates.check_primary_targeted_eligibility',
         provenanceStatus: 'Implemented',
-        source: { repository: REPO, commit: COMMIT, file: 'merge_probe_results.py' },
+        source: {
+          repository: REPO,
+          commit: COMMIT,
+          file: 'quality_gates.py',
+          symbol: 'check_primary_targeted_eligibility',
+          line: 672,
+        },
       },
     ],
     provenanceStatus: 'Implemented',
     source: {
       repository: REPO,
       commit: COMMIT,
-      file: 'merge_probe_results.py',
+      file: 'quality_gates.py',
+      symbol: 'check_primary_targeted_eligibility',
+      line: 672,
     },
   },
   {
@@ -558,7 +612,7 @@ export const PIPELINE_STEPS: PipelineStepSpec[] = [
     purpose:
       'Partition reconciled candidates into Primary Curriculum, Auxiliary Curriculum, or Rejected records and update persisted accepted counts.',
     rules: [
-      'Only Primary Curriculum admissions increment the persisted accepted subtype counter used by Targeted and Uniform schedulers.',
+      'Only Primary Curriculum admissions increment the persisted accepted subtype counter in the SQLite ledger.',
       'Auxiliary and Rejected records are retained in audit logs without advancing accepted counts.',
     ],
     acceptanceConditions: [
@@ -574,7 +628,13 @@ export const PIPELINE_STEPS: PipelineStepSpec[] = [
         name: 'Output partitions',
         value: 'Primary | Auxiliary | Rejected',
         provenanceStatus: 'Implemented',
-        source: { repository: REPO, commit: COMMIT, file: 'merge_probe_results.py' },
+        source: {
+          repository: REPO,
+          commit: COMMIT,
+          file: 'merge_probe_results.py',
+          symbol: 'merge_probe_results',
+          line: 340,
+        },
       },
     ],
     provenanceStatus: 'Implemented',
@@ -582,6 +642,8 @@ export const PIPELINE_STEPS: PipelineStepSpec[] = [
       repository: REPO,
       commit: COMMIT,
       file: 'merge_probe_results.py',
+      symbol: 'merge_probe_results',
+      line: 340,
     },
   },
 
@@ -600,7 +662,7 @@ export const PIPELINE_STEPS: PipelineStepSpec[] = [
       'Currently UNCOMPLETED: no empirical fine-tuning results exist yet.',
     ],
     acceptanceConditions: [
-      'Validated vgcl.empirical.v2 export produced with full seed-level observations and provenance.',
+      'Validated vgcl.empirical.v3 export produced with full seed-level observations and provenance.',
     ],
     rejectionConditions: [
       'Budget mismatch or unauthenticated/incomplete seed coverage.',
@@ -612,13 +674,25 @@ export const PIPELINE_STEPS: PipelineStepSpec[] = [
         name: 'Pre-registered seeds per arm',
         value: '3 seeds',
         provenanceStatus: 'Pre-registered',
-        source: { repository: REPO, commit: COMMIT, file: 'statistical_analysis.py' },
+        source: {
+          repository: REPO,
+          commit: COMMIT,
+          file: 'statistical_analysis.py',
+          symbol: 'VGCLStatisticalAnalyzer',
+          line: 324,
+        },
       },
       {
         name: 'Effect size & correction',
         value: 'Cohen’s d + Welch t-test + Holm-Bonferroni',
         provenanceStatus: 'Pre-registered',
-        source: { repository: REPO, commit: COMMIT, file: 'statistical_analysis.py' },
+        source: {
+          repository: REPO,
+          commit: COMMIT,
+          file: 'statistical_analysis.py',
+          symbol: 'welch_t_test',
+          line: 218,
+        },
       },
     ],
     provenanceStatus: 'Pre-registered',
@@ -626,6 +700,8 @@ export const PIPELINE_STEPS: PipelineStepSpec[] = [
       repository: REPO,
       commit: COMMIT,
       file: 'statistical_analysis.py',
+      symbol: 'VGCLStatisticalAnalyzer',
+      line: 324,
     },
   },
 ];

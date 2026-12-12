@@ -17,6 +17,7 @@ import {
 import { buildUpstreamSourceUrl } from '../src/protocol/provenance';
 import { SUBTYPES } from '../src/protocol/subtypes';
 import { createSeededRng } from '../src/simulation/random';
+import { TargetedSelectionTrace } from '../src/types/vgcl';
 
 describe('Canonical Protocol Taxonomy, Precedence & Compatibility', () => {
   it('matches all eight upstream cluster-to-subtype mappings', () => {
@@ -40,7 +41,7 @@ describe('Canonical Protocol Taxonomy, Precedence & Compatibility', () => {
     expect(CLUSTER_SUBTYPE_COMPATIBILITY.FC_08_UNKNOWN).toEqual(['A', 'B', 'C', 'D', 'E', 'F']);
   });
 
-  it('orders failure_mapper.py::classify_failure precedence accurately (FC_07 -> FC_05 -> FC_03 -> FC_04 -> FC_06 -> FC_02 -> FC_01 -> FC_08)', () => {
+  it('orders failure_mapper.py::classify_failure precedence accurately with verified #L anchors', () => {
     expect(FAILURE_MAPPER_PRECEDENCE.map((c) => c.shortCode)).toEqual([
       'FC_07',
       'FC_05',
@@ -55,9 +56,11 @@ describe('Canonical Protocol Taxonomy, Precedence & Compatibility', () => {
     const fc03 = FAILURE_MAPPER_PRECEDENCE.find((c) => c.shortCode === 'FC_03');
     expect(fc05?.observableCondition.toLowerCase()).toContain('memory');
     expect(fc03?.observableCondition.toLowerCase()).toContain('timeout');
-    expect(buildUpstreamSourceUrl(fc05!.source)).toMatch(/\/blob\/[0-9a-f]{40}\/failure_mapper\.py$/);
+    expect(buildUpstreamSourceUrl(fc05!.source)).toMatch(
+      /\/blob\/[0-9a-f]{40}\/failure_mapper\.py#L73$/,
+    );
     expect(buildUpstreamSourceUrl(fc05!.compatibilitySource)).toMatch(
-      /\/blob\/[0-9a-f]{40}\/targeted_generation\.py$/,
+      /\/blob\/[0-9a-f]{40}\/targeted_generation\.py#L134$/,
     );
   });
 
@@ -96,7 +99,6 @@ describe('Targeted & Uniform Scheduler Golden Traces & Policy Parity', () => {
   it('Golden Case 2: Unequal persisted accepted counts narrow eligible pool to stratum intersection', () => {
     const persisted = { A: 3, B: 1, C: 1, D: 2, E: 1, F: 3 };
     const local = createFreshSchedulerState();
-    // FC_01 compatible: A, B, D, F. Least stratum: B, C, E (min=1). Intersection: B.
     const trace = selectTargetedSubtype('FC_01_MICRO_CORRECTNESS', persisted, local, () => 0.5);
     expect(trace.minAcceptedCountOverall).toBe(1);
     expect(trace.leastAcceptedStratum).toEqual(['B', 'C', 'E']);
@@ -109,7 +111,7 @@ describe('Targeted & Uniform Scheduler Golden Traces & Policy Parity', () => {
     const persisted = { A: 2, B: 2, C: 0, D: 2, E: 0, F: 2 };
     const local = createFreshSchedulerState();
     const trace = selectTargetedSubtype(
-      'FC_01_MICRO_CORRECTNESS', // compatible: A, B, D, F
+      'FC_01_MICRO_CORRECTNESS',
       persisted,
       local,
       createSeededRng(42),
@@ -120,56 +122,68 @@ describe('Targeted & Uniform Scheduler Golden Traces & Policy Parity', () => {
     expect(trace.eligiblePool).toEqual(['A', 'B', 'D', 'F']);
   });
 
-  it('Golden Case 4: Never-attempted priority depends strictly on fresh scheduler-local attempts (ignoring persisted counts)', () => {
+  it('Golden Case 4: Never-attempted priority depends strictly on fresh scheduler-local attempts', () => {
     const persisted = { A: 5, B: 5, C: 5, D: 5, E: 5, F: 5 };
     const local = createFreshSchedulerState();
-    local.A = { attempts: 3, approved: 2 }; // attempted in current run
-    // F has persisted=5 but schedulerLocal.F.attempts=0 -> must be prioritized!
+    local.A = { attempts: 3, approved: 2 };
     const trace = selectTargetedSubtype('FC_06_FORMAT_CONTRACT', persisted, local, () => 0.1);
     expect(trace.prioritizedNeverAttempted).toBe(true);
     expect(trace.neverAttemptedEligible).toEqual(['F']);
     expect(trace.selectedSubtype).toBe('F');
   });
 
-  it('Golden Case 5: Computes exact w_s = 1 + 0.5 * r_s from scheduler-local approval rates', () => {
+  it('Golden Case 5: Computes full-precision w_s = 1 + 0.5 * r_s and matches CPython bisect (<) boundary semantics', () => {
     const persisted = { A: 2, B: 3, C: 3, D: 3, E: 3, F: 2 };
     const local = createFreshSchedulerState();
-    local.A = { attempts: 2, approved: 2 }; // r_A = 1.0 -> w_A = 1.5
+    local.A = { attempts: 3, approved: 1 }; // r_A = 1/3 -> w_A = 1 + 0.5/3 = 7/6
     local.F = { attempts: 4, approved: 2 }; // r_F = 0.5 -> w_F = 1.25
 
-    const traceLow = selectTargetedSubtype('FC_06_FORMAT_CONTRACT', persisted, local, () => 0.1);
-    expect(traceLow.weightsBySubtype.A).toBe(1.5);
-    expect(traceLow.weightsBySubtype.F).toBe(1.25);
-    expect(traceLow.selectedSubtype).toBe('A');
+    const totalWeight = 1 + 0.5 * (1 / 3) + 1.25;
+    const exactBoundaryU = (1 + 0.5 * (1 / 3)) / totalWeight;
 
-    const traceHigh = selectTargetedSubtype('FC_06_FORMAT_CONTRACT', persisted, local, () => 0.99);
-    expect(traceHigh.selectedSubtype).toBe('F');
+    const traceJustBelow = selectTargetedSubtype(
+      'FC_06_FORMAT_CONTRACT',
+      persisted,
+      local,
+      () => exactBoundaryU - 1e-12,
+    );
+    expect(traceJustBelow.weightsBySubtype.A).toBeCloseTo(1 + 0.5 / 3, 12);
+    expect(traceJustBelow.approvalRatesBySubtype.A).toBeCloseTo(1 / 3, 12);
+    expect(traceJustBelow.selectedSubtype).toBe('A');
+
+    // Exact boundary threshold === w_A / totalWeight steps into F (matching CPython bisect_right)
+    const traceAtBoundary = selectTargetedSubtype(
+      'FC_06_FORMAT_CONTRACT',
+      persisted,
+      local,
+      () => exactBoundaryU,
+    );
+    expect(traceAtBoundary.selectedSubtype).toBe('F');
   });
 
   it('Golden Case 6: Failed attempts then primary approval update local attempts/approved and persisted counts cleanly', () => {
-    const steps = executePolicyReplay({
+    const arm = executePolicyReplay({
       policy: 'failure_targeted',
-      targetCluster: 'FC_06_FORMAT_CONTRACT', // A, F
+      targetCluster: 'FC_06_FORMAT_CONTRACT',
       budgetMode: 'candidate_attempts',
       budgetTarget: 4,
       seed: 10,
-      outcomeResolver: ({ stepIndex }) => ({
-        outcome: stepIndex <= 2 ? 'rejected_verification' : 'primary_approved',
-        observedCluster: stepIndex <= 2 ? 'FC_06_FORMAT_CONTRACT' : 'FC_06_FORMAT_CONTRACT',
-      }),
+      outcomeResolver: ({ stepIndex }) =>
+        stepIndex <= 2
+          ? { outcome: 'rejected_verification', observedCluster: null }
+          : { outcome: 'primary_approved', observedCluster: 'FC_06_FORMAT_CONTRACT' },
     });
 
-    // Step 1: A never attempted -> picks A (fails -> A attempts=1, approved=0, persisted A=0)
-    expect(steps[0].selectedSubtype).toBe('A');
-    expect(steps[0].persistedAcceptedAfter.A).toBe(0);
-    expect(steps[0].schedulerLocalAfter.A).toEqual({ attempts: 1, approved: 0 });
-    // Step 2: F never attempted -> picks F (fails -> F attempts=1, approved=0)
-    expect(steps[1].selectedSubtype).toBe('F');
-    // Step 3: both attempted, equal weight 1.0 -> weighted sample succeeds -> increments persisted + approved
-    expect(steps[2].advancesAcceptedCounter).toBe(true);
-    const chosen3 = steps[2].selectedSubtype;
-    expect(steps[2].persistedAcceptedAfter[chosen3]).toBe(1);
-    expect(steps[2].schedulerLocalAfter[chosen3].approved).toBe(1);
+    expect(arm.stopReason).toBe('budget_reached');
+    expect(arm.targetReached).toBe(true);
+    expect(arm.steps[0].selectedSubtype).toBe('A');
+    expect(arm.steps[0].persistedAcceptedAfter.A).toBe(0);
+    expect(arm.steps[0].schedulerLocalAfter.A).toEqual({ attempts: 1, approved: 0 });
+    expect(arm.steps[1].selectedSubtype).toBe('F');
+    expect(arm.steps[2].advancesAcceptedCounter).toBe(true);
+    const chosen3 = arm.steps[2].selectedSubtype;
+    expect(arm.steps[2].persistedAcceptedAfter[chosen3]).toBe(1);
+    expect(arm.steps[2].schedulerLocalAfter[chosen3].approved).toBe(1);
   });
 
   it('Golden Case 7: Different target clusters select from their distinct compatibility pools', () => {
@@ -186,10 +200,9 @@ describe('Targeted & Uniform Scheduler Golden Traces & Policy Parity', () => {
     expect(t7.selectedSubtype).toBe('B');
   });
 
-  it('never assigns observed probe failure clusters to rejected_dedup (dedup precedes probing)', () => {
+  it('enforces stage-outcome invariants and routes drifted targeted synthetic probes to auxiliary_fallback', () => {
     const rng = createSeededRng(2026);
-    const dedupObserved: Array<string | null> = [];
-    for (let i = 0; i < 300; i++) {
+    for (let i = 0; i < 400; i++) {
       const res = defaultReplayOutcomeResolver({
         policy: 'failure_targeted',
         stepIndex: i + 1,
@@ -197,35 +210,128 @@ describe('Targeted & Uniform Scheduler Golden Traces & Policy Parity', () => {
         targetCluster: 'FC_01_MICRO_CORRECTNESS',
         rng,
       });
-      if (res.outcome === 'rejected_dedup' || res.outcome === 'rejected_verification' || res.outcome === 'rejected_probe_passed') {
-        dedupObserved.push(res.observedCluster);
+      if (
+        res.outcome === 'rejected_dedup' ||
+        res.outcome === 'rejected_verification' ||
+        res.outcome === 'rejected_probe_passed' ||
+        res.outcome === 'infra_failure'
+      ) {
+        expect(res.observedCluster).toBeNull();
+      }
+      if (res.outcome === 'primary_approved') {
+        expect(res.observedCluster).toBe('FC_01_MICRO_CORRECTNESS');
       }
     }
-    expect(dedupObserved.length).toBeGreaterThan(0);
-    dedupObserved.forEach((obs) => expect(obs).toBeNull());
+
+    // Fail-closed validation rejects targeted primary_approved with mismatched cluster
+    expect(() =>
+      executePolicyReplay({
+        policy: 'failure_targeted',
+        targetCluster: 'FC_01_MICRO_CORRECTNESS',
+        budgetMode: 'candidate_attempts',
+        budgetTarget: 1,
+        seed: 1,
+        outcomeResolver: () => ({
+          outcome: 'primary_approved',
+          observedCluster: 'FC_02_SCALE_DIVERGENCE',
+        }),
+      }),
+    ).toThrow(/observedCluster/i);
+
+    // Fail-closed validation rejects observedCluster on pre-probe rejection
+    expect(() =>
+      executePolicyReplay({
+        policy: 'failure_targeted',
+        targetCluster: 'FC_01_MICRO_CORRECTNESS',
+        budgetMode: 'candidate_attempts',
+        budgetTarget: 1,
+        seed: 1,
+        outcomeResolver: () =>
+          ({
+            outcome: 'rejected_dedup',
+            observedCluster: 'FC_01_MICRO_CORRECTNESS',
+          }) as never,
+      }),
+    ).toThrow(/rejected_dedup/i);
   });
 
-  it('indexes Uniform Control strictly by persisted accepted count so rejections do not advance round-robin', () => {
-    const persisted = createEmptyAcceptedCounts();
-    expect(selectUniformSubtype(persisted).selectedSubtype).toBe('A');
+  it('indexes Uniform Control by run-local accepted count (starting at A regardless of persisted ledger)', () => {
+    const persisted = { A: 3, B: 2, C: 1, D: 0, E: 0, F: 0 };
+    const initialTrace = selectUniformSubtype(0, persisted);
+    expect(initialTrace.selectedSubtype).toBe('A');
+    expect(initialTrace.runAcceptedCountBefore).toBe(0);
+    expect(initialTrace.persistedAcceptedTotalBefore).toBe(6);
 
-    const steps = executePolicyReplay({
+    const arm = executePolicyReplay({
       policy: 'uniform_control',
       targetCluster: 'FC_01_MICRO_CORRECTNESS',
       budgetMode: 'candidate_attempts',
-      budgetTarget: 4,
+      budgetTarget: 5,
       seed: 1,
-      outcomeResolver: ({ stepIndex }) => ({
-        outcome: stepIndex <= 2 ? 'rejected_verification' : 'primary_approved',
-        observedCluster: null,
+      initialAcceptedCounts: persisted,
+      outcomeResolver: ({ stepIndex }) => {
+        if (stepIndex === 1) return { outcome: 'rejected_verification', observedCluster: null };
+        if (stepIndex === 2) return { outcome: 'auxiliary_fallback', observedCluster: 'FC_02_SCALE_DIVERGENCE' };
+        if (stepIndex === 3) return { outcome: 'infra_failure', observedCluster: null };
+        return { outcome: 'primary_approved', observedCluster: 'FC_01_MICRO_CORRECTNESS' };
+      },
+    });
+
+    // Steps 1-4 stay on 'A' until step 4 is primary_approved -> step 5 moves to 'B'
+    expect(arm.steps.map((s) => s.selectedSubtype)).toEqual(['A', 'A', 'A', 'A', 'B']);
+    expect(arm.steps[3].advancesAcceptedCounter).toBe(true);
+    expect(arm.steps[4].advancesAcceptedCounter).toBe(true);
+  });
+
+  it('isolates schedulerRng from outcomeResolver RNG draws and reports safety_limit_reached accurately', () => {
+    const runWithAlternatingOutcomes = executePolicyReplay({
+      policy: 'failure_targeted',
+      targetCluster: 'FC_01_MICRO_CORRECTNESS',
+      budgetMode: 'candidate_attempts',
+      budgetTarget: 12,
+      seed: 99,
+      outcomeResolver: ({ stepIndex, rng }) => {
+        // Consume varying numbers of outcome RNG draws inside resolver
+        for (let k = 0; k < stepIndex; k++) rng();
+        return { outcome: 'primary_approved', observedCluster: 'FC_01_MICRO_CORRECTNESS' };
+      },
+    });
+
+    const runWithZeroOutcomeDraws = executePolicyReplay({
+      policy: 'failure_targeted',
+      targetCluster: 'FC_01_MICRO_CORRECTNESS',
+      budgetMode: 'candidate_attempts',
+      budgetTarget: 12,
+      seed: 99,
+      outcomeResolver: () => ({
+        outcome: 'primary_approved',
+        observedCluster: 'FC_01_MICRO_CORRECTNESS',
       }),
     });
 
-    expect(steps[0].selectedSubtype).toBe('A');
-    expect(steps[1].selectedSubtype).toBe('A');
-    expect(steps[2].selectedSubtype).toBe('A');
-    expect(steps[2].advancesAcceptedCounter).toBe(true);
-    expect(steps[3].selectedSubtype).toBe('B');
+    expect(
+      runWithAlternatingOutcomes.steps.map(
+        (s) => (s.selectionDetail as TargetedSelectionTrace).randomDraw,
+      ),
+    ).toEqual(
+      runWithZeroOutcomeDraws.steps.map(
+        (s) => (s.selectionDetail as TargetedSelectionTrace).randomDraw,
+      ),
+    );
+
+    const capped = executePolicyReplay({
+      policy: 'uniform_control',
+      targetCluster: 'FC_01_MICRO_CORRECTNESS',
+      budgetMode: 'primary_approvals',
+      budgetTarget: 50,
+      seed: 7,
+      maxSafetyIterations: 5,
+      outcomeResolver: () => ({ outcome: 'rejected_verification', observedCluster: null }),
+    });
+    expect(capped.targetReached).toBe(false);
+    expect(capped.stopReason).toBe('safety_limit_reached');
+    expect(capped.completedAttempts).toBe(5);
+    expect(capped.completedPrimaryApprovals).toBe(0);
   });
 
   it('preserves initial accepted counts immutability and deterministic replay parity', () => {
@@ -248,6 +354,7 @@ describe('Targeted & Uniform Scheduler Golden Traces & Policy Parity', () => {
     });
 
     expect(run1).toEqual(run2);
+    expect(run1.syntheticOutcomeModelUsed).toBe(true);
     expect(initial.A).toBe(2);
     expect(initial.B).toBe(0);
   });

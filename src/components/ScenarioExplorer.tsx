@@ -108,6 +108,8 @@ export const ScenarioExplorer: React.FC = () => {
       designNotes: output.designNotes,
       results: {
         budgetMatched: output.budgetMatched,
+        targetedSuiteExposure: output.targetedSuiteExposure,
+        uniformSuiteExposure: output.uniformSuiteExposure,
         meanTargetedGain: output.meanTargetedGain,
         meanUniformGain: output.meanUniformGain,
         meanPolicyDelta: output.meanPolicyDelta,
@@ -138,8 +140,8 @@ export const ScenarioExplorer: React.FC = () => {
           </h1>
           <p className="mt-1.5 text-sm leading-relaxed text-slate-600">
             Investigates hypothetical analytical relationships between attribution confusion A_ij,
-            transfer assumptions T_ij, and matched-budget exposure allocation across fixed-target or
-            aggregated 8-run designs.
+            transfer assumptions T_ij, and per-run exposure allocation across a single fixed-target
+            run or an 8-target sweep (8 independent runs averaged).
           </p>
         </div>
 
@@ -204,7 +206,7 @@ export const ScenarioExplorer: React.FC = () => {
               {(
                 [
                   { id: 'single_target', label: 'Single Fixed-Target Run' },
-                  { id: 'eight_run_suite', label: '8-Run Aggregated Suite' },
+                  { id: 'eight_target_sweep', label: 'Eight-Target Scenario Sweep' },
                 ] as { id: ScenarioAllocationMode; label: string }[]
               ).map((m) => (
                 <button
@@ -222,7 +224,7 @@ export const ScenarioExplorer: React.FC = () => {
               ))}
             </div>
 
-            {config.allocationMode === 'single_target' && (
+            {config.allocationMode === 'single_target' ? (
               <label className="block pt-1">
                 <span className="font-medium text-slate-700">
                   Targeted Cluster (Receives 100% of B_T)
@@ -241,6 +243,13 @@ export const ScenarioExplorer: React.FC = () => {
                   ))}
                 </select>
               </label>
+            ) : (
+              <p className="rounded border border-slate-200 bg-slate-50 p-2 text-[11px] text-slate-600">
+                Evaluates 8 independent single-target runs (FC_01–FC_08, each with per-run budget{' '}
+                <span className="font-mono">{config.targetedPerRunBudget}</span>; total suite{' '}
+                <span className="font-mono">{config.targetedPerRunBudget * 8}</span>) and averages
+                nonlinear cluster gains across all 8 runs.
+              </p>
             )}
           </div>
 
@@ -248,10 +257,13 @@ export const ScenarioExplorer: React.FC = () => {
             <div>
               <div className="flex justify-between">
                 <label htmlFor="sc-ft-exp" className="font-medium text-slate-700">
-                  Targeted Total Exposure Budget (B_T)
+                  Targeted Per-Run Exposure Budget (B_T)
                 </label>
                 <span className="font-mono font-semibold tabular-nums">
-                  {config.targetedTotalBudget} units
+                  {config.targetedPerRunBudget} units
+                  {config.allocationMode === 'eight_target_sweep'
+                    ? ` (8-run suite: ${config.targetedPerRunBudget * 8})`
+                    : ''}
                 </span>
               </div>
               <input
@@ -260,9 +272,9 @@ export const ScenarioExplorer: React.FC = () => {
                 min={0}
                 max={800}
                 step={8}
-                value={config.targetedTotalBudget}
+                value={config.targetedPerRunBudget}
                 onChange={(e) =>
-                  updateScalar('targetedTotalBudget', Number(e.target.value))
+                  updateScalar('targetedPerRunBudget', Number(e.target.value))
                 }
                 className="mt-1 w-full accent-blue-600"
               />
@@ -271,14 +283,14 @@ export const ScenarioExplorer: React.FC = () => {
             <div>
               <div className="flex items-center justify-between gap-2">
                 <label htmlFor="sc-uc-exp" className="font-medium text-slate-700">
-                  Uniform Total Exposure Budget (B_U)
+                  Uniform Per-Run Exposure Budget (B_U)
                 </label>
                 <div className="flex items-center gap-2">
-                  {config.uniformTotalBudget !== config.targetedTotalBudget && (
+                  {config.uniformPerRunBudget !== config.targetedPerRunBudget && (
                     <button
                       type="button"
                       onClick={() =>
-                        updateScalar('uniformTotalBudget', config.targetedTotalBudget)
+                        updateScalar('uniformPerRunBudget', config.targetedPerRunBudget)
                       }
                       className="text-[11px] font-medium text-blue-700 hover:underline"
                     >
@@ -286,7 +298,7 @@ export const ScenarioExplorer: React.FC = () => {
                     </button>
                   )}
                   <span className="font-mono font-semibold tabular-nums">
-                    {config.uniformTotalBudget} units ({(config.uniformTotalBudget / 8).toFixed(1)}/cluster)
+                    {config.uniformPerRunBudget} units ({(config.uniformPerRunBudget / 8).toFixed(1)}/cluster)
                   </span>
                 </div>
               </div>
@@ -296,9 +308,9 @@ export const ScenarioExplorer: React.FC = () => {
                 min={0}
                 max={800}
                 step={8}
-                value={config.uniformTotalBudget}
+                value={config.uniformPerRunBudget}
                 onChange={(e) =>
-                  updateScalar('uniformTotalBudget', Number(e.target.value))
+                  updateScalar('uniformPerRunBudget', Number(e.target.value))
                 }
                 className="mt-1 w-full accent-teal-600"
               />
@@ -369,12 +381,12 @@ export const ScenarioExplorer: React.FC = () => {
                 {output.budgetMatched ? (
                   <>
                     <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
-                    <span>Matched Total Budget (B_T = B_U)</span>
+                    <span>Matched Per-Run Budget (B_T = B_U)</span>
                   </>
                 ) : (
                   <>
                     <AlertCircle className="h-3.5 w-3.5 text-amber-600" />
-                    <span>Unmatched Total Budget</span>
+                    <span>Unmatched Per-Run Budget</span>
                   </>
                 )}
               </span>
@@ -643,7 +655,7 @@ export const ScenarioExplorer: React.FC = () => {
               Reproducible Outcome Decomposition Table
             </h3>
             <p className="text-xs text-slate-500">
-              Allocated exposure, within-cluster, positive cross-cluster, negative transfer, and policy delta.
+              Per-run exposure (mean across 8 runs in sweep mode) and Targeted (FT) transfer decomposition: Within + Cross (+) + Neg (−) = FT Net.
             </p>
             <div className="mt-4 overflow-x-auto">
               <table className="w-full text-left text-xs tabular-nums">
@@ -651,9 +663,9 @@ export const ScenarioExplorer: React.FC = () => {
                   <tr className="border-b border-slate-200 text-slate-500">
                     <th className="py-2 pr-3 font-medium">Cluster</th>
                     <th className="py-2 pr-3 font-medium">Exp (FT/UC)</th>
-                    <th className="py-2 pr-3 font-medium">Within</th>
-                    <th className="py-2 pr-3 font-medium">Cross (+)</th>
-                    <th className="py-2 pr-3 font-medium">Neg (−)</th>
+                    <th className="py-2 pr-3 font-medium text-blue-700">FT Within</th>
+                    <th className="py-2 pr-3 font-medium text-blue-700">FT Cross (+)</th>
+                    <th className="py-2 pr-3 font-medium text-blue-700">FT Neg (−)</th>
                     <th className="py-2 pr-3 font-medium">FT Net</th>
                     <th className="py-2 pr-3 font-medium">UC Net</th>
                     <th className="py-2 font-medium">FT − UC</th>
@@ -664,14 +676,14 @@ export const ScenarioExplorer: React.FC = () => {
                     <tr key={row.clusterId}>
                       <td className="py-2 pr-3 font-semibold text-slate-900">{row.clusterShort}</td>
                       <td className="py-2 pr-3 text-slate-600">
-                        {row.targetedExposureAllocated.toFixed(0)}/{row.uniformExposureAllocated.toFixed(0)}
+                        {row.targetedExposurePerRun.toFixed(0)}/{row.uniformExposurePerRun.toFixed(0)}
                       </td>
-                      <td className="py-2 pr-3">{row.withinClusterContribution.toFixed(3)}</td>
+                      <td className="py-2 pr-3">{row.targetedWithinClusterContribution.toFixed(3)}</td>
                       <td className="py-2 pr-3 text-emerald-700">
-                        +{row.crossClusterContribution.toFixed(3)}
+                        +{row.targetedCrossClusterContribution.toFixed(3)}
                       </td>
                       <td className="py-2 pr-3 text-amber-700">
-                        {row.negativeTransferContribution.toFixed(3)}
+                        {row.targetedNegativeTransferContribution.toFixed(3)}
                       </td>
                       <td className="py-2 pr-3 font-semibold text-blue-700">
                         {row.targetedAttributionAdjustedGain.toFixed(3)}

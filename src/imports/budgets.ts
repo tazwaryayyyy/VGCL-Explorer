@@ -1,5 +1,6 @@
 import {
   BudgetStageId,
+  CanonicalBudgetMetricId,
   EmpiricalStageBudgetEntry,
   MeasurementStatus,
   ParityAxisReport,
@@ -17,6 +18,31 @@ export const BUDGET_STAGE_ORDER: { id: BudgetStageId; label: string }[] = [
   { id: 'fine_tuning', label: 'Fine-tuning' },
   { id: 'evaluation', label: 'Evaluation' },
 ];
+
+export const CANONICAL_STAGE_BY_METRIC_ID: Record<CanonicalBudgetMetricId, BudgetStageId> = {
+  gen_attempts: 'generation',
+  gen_api_calls: 'generation',
+  gen_compute_time: 'generation',
+  retry_calls: 'syntax_retry',
+  retry_fallbacks: 'syntax_retry',
+  verify_oracle_attempts: 'verification',
+  verify_phase_a_passes: 'verification',
+  verify_phase_b_passes: 'verification',
+  verify_compute_time: 'verification',
+  dedup_submissions: 'deduplication',
+  dedup_rejections: 'deduplication',
+  probe_inferences: 'probing',
+  probe_compute_time: 'probing',
+  ingest_primary_accepted: 'ingestion',
+  ingest_auxiliary: 'ingestion',
+  ingest_rejected: 'ingestion',
+  ft_tokens: 'fine_tuning',
+  ft_optimizer_steps: 'fine_tuning',
+  ft_gpu_hours: 'fine_tuning',
+  eval_examples: 'evaluation',
+  eval_inferences: 'evaluation',
+  eval_compute_time: 'evaluation',
+};
 
 /**
  * Default unrecorded resource ledger: no fabricated attempts, costs, or tokens.
@@ -45,7 +71,7 @@ export function createUnrecordedBudgetLedger(): StageBudgetMetric[] {
       measurementStage: 'Zone 1 · Generation',
     },
     {
-      id: 'gen_latency',
+      id: 'gen_compute_time',
       stage: 'generation',
       metricName: 'Generation compute time',
       value: null,
@@ -75,7 +101,7 @@ export function createUnrecordedBudgetLedger(): StageBudgetMetric[] {
       measurementStage: 'Zone 1 · Syntax Gate',
     },
     {
-      id: 'verify_oracle',
+      id: 'verify_oracle_attempts',
       stage: 'verification',
       metricName: 'Oracle attempts',
       value: null,
@@ -85,9 +111,9 @@ export function createUnrecordedBudgetLedger(): StageBudgetMetric[] {
       measurementStage: 'Zone 1 · Verification',
     },
     {
-      id: 'verify_phase_ab',
+      id: 'verify_phase_a_passes',
       stage: 'verification',
-      metricName: 'Phase A & B passes',
+      metricName: 'Phase A passes',
       value: null,
       unit: 'passes',
       status: 'Not recorded',
@@ -95,7 +121,17 @@ export function createUnrecordedBudgetLedger(): StageBudgetMetric[] {
       measurementStage: 'Zone 1 · Verification',
     },
     {
-      id: 'verify_exec_time',
+      id: 'verify_phase_b_passes',
+      stage: 'verification',
+      metricName: 'Phase B passes',
+      value: null,
+      unit: 'passes',
+      status: 'Not recorded',
+      source: 'oracle_refactor.py',
+      measurementStage: 'Zone 1 · Verification',
+    },
+    {
+      id: 'verify_compute_time',
       stage: 'verification',
       metricName: 'Verification compute time',
       value: null,
@@ -125,7 +161,7 @@ export function createUnrecordedBudgetLedger(): StageBudgetMetric[] {
       measurementStage: 'Zone 1 · Deduplication',
     },
     {
-      id: 'probe_inference',
+      id: 'probe_inferences',
       stage: 'probing',
       metricName: 'Probe inference count (Pass@1 + Pass@10)',
       value: null,
@@ -135,7 +171,7 @@ export function createUnrecordedBudgetLedger(): StageBudgetMetric[] {
       measurementStage: 'Zone 2 · Probing',
     },
     {
-      id: 'probe_time',
+      id: 'probe_compute_time',
       stage: 'probing',
       metricName: 'Probing compute time',
       value: null,
@@ -145,7 +181,7 @@ export function createUnrecordedBudgetLedger(): StageBudgetMetric[] {
       measurementStage: 'Zone 2 · Probing',
     },
     {
-      id: 'ingest_accepted',
+      id: 'ingest_primary_accepted',
       stage: 'ingestion',
       metricName: 'Primary accepted records',
       value: null,
@@ -155,7 +191,7 @@ export function createUnrecordedBudgetLedger(): StageBudgetMetric[] {
       measurementStage: 'Zone 3 · Ingestion',
     },
     {
-      id: 'ingest_aux',
+      id: 'ingest_auxiliary',
       stage: 'ingestion',
       metricName: 'Auxiliary fallback records',
       value: null,
@@ -185,7 +221,7 @@ export function createUnrecordedBudgetLedger(): StageBudgetMetric[] {
       measurementStage: 'Zone 4 · Fine-Tuning',
     },
     {
-      id: 'ft_steps',
+      id: 'ft_optimizer_steps',
       stage: 'fine_tuning',
       metricName: 'Optimizer steps',
       value: null,
@@ -225,7 +261,7 @@ export function createUnrecordedBudgetLedger(): StageBudgetMetric[] {
       measurementStage: 'Zone 4 · Evaluation',
     },
     {
-      id: 'eval_compute',
+      id: 'eval_compute_time',
       stage: 'evaluation',
       metricName: 'Evaluation compute time',
       value: null,
@@ -248,14 +284,16 @@ export function createUnrecordedBudgetLedger(): StageBudgetMetric[] {
  */
 export function createIllustrativeBudgetFixture(): StageBudgetMetric[] {
   const base = createUnrecordedBudgetLedger();
-  const overrides: Record<
-    string,
-    {
-      ft: number | null;
-      uc: number | null;
-      status: Extract<MeasurementStatus, 'Illustrative' | 'Estimated'>;
-      note?: string;
-    }
+  const overrides: Partial<
+    Record<
+      CanonicalBudgetMetricId,
+      {
+        ft: number | null;
+        uc: number | null;
+        status: Extract<MeasurementStatus, 'Illustrative' | 'Estimated'>;
+        note?: string;
+      }
+    >
   > = {
     gen_attempts: {
       ft: 120,
@@ -271,25 +309,26 @@ export function createIllustrativeBudgetFixture(): StageBudgetMetric[] {
     },
     retry_calls: { ft: 14, uc: 8, status: 'Illustrative' },
     retry_fallbacks: { ft: 3, uc: 2, status: 'Illustrative' },
-    verify_oracle: { ft: 117, uc: 118, status: 'Illustrative' },
-    verify_phase_ab: { ft: 94, uc: 98, status: 'Illustrative' },
+    verify_oracle_attempts: { ft: 117, uc: 118, status: 'Illustrative' },
+    verify_phase_a_passes: { ft: 98, uc: 101, status: 'Illustrative' },
+    verify_phase_b_passes: { ft: 94, uc: 98, status: 'Illustrative' },
     dedup_submissions: { ft: 94, uc: 98, status: 'Illustrative' },
     dedup_rejections: { ft: 7, uc: 9, status: 'Illustrative' },
-    probe_inference: {
+    probe_inferences: {
       ft: 957,
       uc: 979,
       status: 'Illustrative',
       note: 'Illustrative Pass@1 + Pass@10 completions',
     },
-    ingest_accepted: {
+    ingest_primary_accepted: {
       ft: 56,
       uc: 44,
       status: 'Illustrative',
       note: 'Illustrative primary curriculum admissions',
     },
-    ingest_aux: { ft: 3, uc: 2, status: 'Illustrative' },
+    ingest_auxiliary: { ft: 3, uc: 2, status: 'Illustrative' },
     ingest_rejected: { ft: 35, uc: 52, status: 'Illustrative' },
-    eval_compute: {
+    eval_compute_time: {
       ft: 0.42,
       uc: 0.42,
       status: 'Estimated',
@@ -313,8 +352,8 @@ export function createIllustrativeBudgetFixture(): StageBudgetMetric[] {
 export function mapEmpiricalBudgetsToLedger(
   entries: EmpiricalStageBudgetEntry[],
 ): StageBudgetMetric[] {
-  return entries.map((e, idx) => ({
-    id: `emp_${idx}_${e.stage}_${e.metricName}`,
+  return entries.map((e) => ({
+    id: e.metricId,
     stage: e.stage,
     condition: e.condition,
     metricName: e.metricName,
@@ -383,18 +422,23 @@ function compareMetricPair(
     };
   }
 
+  if (ftVal === ucVal) {
+    return {
+      verdict: resolveMatchVerdict(ft.status, uc.status),
+      ftText,
+      ucText,
+      detail:
+        toleranceRatio === 0
+          ? `Exact equality (${ft.status} / ${uc.status}).`
+          : `Exact equality within ${toleranceLabel} (${ft.status} / ${uc.status}).`,
+      toleranceRule: toleranceLabel,
+    };
+  }
+
+  const maxMag = Math.max(Math.abs(ftVal), Math.abs(ucVal));
+  const diffRatio = Math.abs(ftVal - ucVal) / maxMag;
+
   if (toleranceRatio === 0) {
-    if (ftVal === ucVal) {
-      return {
-        verdict: resolveMatchVerdict(ft.status, uc.status),
-        ftText,
-        ucText,
-        detail: `Exact equality (${ft.status} / ${uc.status}).`,
-        toleranceRule: toleranceLabel,
-      };
-    }
-    const maxMag = Math.max(Math.abs(ftVal), Math.abs(ucVal), 1);
-    const diffRatio = Math.abs(ftVal - ucVal) / maxMag;
     return {
       verdict: 'Mismatched',
       ftText,
@@ -403,9 +447,6 @@ function compareMetricPair(
       toleranceRule: toleranceLabel,
     };
   }
-
-  const maxMag = Math.max(Math.abs(ftVal), Math.abs(ucVal), 1);
-  const diffRatio = Math.abs(ftVal - ucVal) / maxMag;
 
   if (diffRatio <= toleranceRatio) {
     return {
@@ -433,25 +474,18 @@ function evaluateTotalEndToEndCompute(metrics: StageBudgetMetric[]): {
   detail: string;
   toleranceRule: string;
 } {
-  const requiredStages: { stage: BudgetStageId; label: string; keywords: string[] }[] = [
-    { stage: 'generation', label: 'Generation', keywords: ['compute', 'gpu', 'latency'] },
-    { stage: 'verification', label: 'Verification', keywords: ['compute', 'gpu', 'execution time'] },
-    { stage: 'probing', label: 'Probing', keywords: ['compute', 'gpu', 'wall-clock'] },
-    { stage: 'fine_tuning', label: 'Fine-tuning', keywords: ['gpu', 'compute'] },
-    { stage: 'evaluation', label: 'Evaluation', keywords: ['compute', 'gpu', 'cost'] },
+  const requiredStages: { id: CanonicalBudgetMetricId; label: string }[] = [
+    { id: 'gen_compute_time', label: 'Generation (gen_compute_time)' },
+    { id: 'verify_compute_time', label: 'Verification (verify_compute_time)' },
+    { id: 'probe_compute_time', label: 'Probing (probe_compute_time)' },
+    { id: 'ft_gpu_hours', label: 'Fine-tuning (ft_gpu_hours)' },
+    { id: 'eval_compute_time', label: 'Evaluation (eval_compute_time)' },
   ];
 
-  const findComputeForStage = (
+  const findComputeForId = (
     condition: 'failure_targeted' | 'uniform_control',
-    stage: BudgetStageId,
-    keywords: string[],
-  ) =>
-    metrics.find(
-      (m) =>
-        m.condition === condition &&
-        m.stage === stage &&
-        keywords.some((kw) => m.metricName.toLowerCase().includes(kw)),
-    );
+    id: CanonicalBudgetMetricId,
+  ) => metrics.find((m) => m.condition === condition && m.id === id);
 
   const missingStages: string[] = [];
   const units = new Set<string>();
@@ -460,8 +494,8 @@ function evaluateTotalEndToEndCompute(metrics: StageBudgetMetric[]): {
   let ucSum = 0;
 
   for (const req of requiredStages) {
-    const ft = findComputeForStage('failure_targeted', req.stage, req.keywords);
-    const uc = findComputeForStage('uniform_control', req.stage, req.keywords);
+    const ft = findComputeForId('failure_targeted', req.id);
+    const uc = findComputeForId('uniform_control', req.id);
 
     if (
       !ft ||
@@ -482,7 +516,7 @@ function evaluateTotalEndToEndCompute(metrics: StageBudgetMetric[]): {
     ucSum += uc.value;
   }
 
-  const toleranceRule = '<= 2% across all 5 compute stages in compatible units';
+  const toleranceRule = '<= 2% across all 5 explicit compute IDs in compatible units';
 
   if (missingStages.length > 0) {
     return {
@@ -505,12 +539,10 @@ function evaluateTotalEndToEndCompute(metrics: StageBudgetMetric[]): {
   }
 
   const unit = Array.from(units)[0];
-  const ftRounded = Number(ftSum.toFixed(4));
-  const ucRounded = Number(ucSum.toFixed(4));
-  const ftText = `${ftRounded.toLocaleString()} ${unit}`;
-  const ucText = `${ucRounded.toLocaleString()} ${unit}`;
-  const maxMag = Math.max(Math.abs(ftRounded), Math.abs(ucRounded), 1e-9);
-  const diffRatio = Math.abs(ftRounded - ucRounded) / maxMag;
+  const ftText = `${Number(ftSum.toFixed(4)).toLocaleString()} ${unit}`;
+  const ucText = `${Number(ucSum.toFixed(4)).toLocaleString()} ${unit}`;
+  const diffRatio =
+    ftSum === ucSum ? 0 : Math.abs(ftSum - ucSum) / Math.max(Math.abs(ftSum), Math.abs(ucSum));
 
   let verdict: ParityVerdict;
   if (diffRatio > 0.02) {
@@ -536,34 +568,27 @@ function evaluateTotalEndToEndCompute(metrics: StageBudgetMetric[]): {
 }
 
 export function evaluateBudgetParity(metrics: StageBudgetMetric[]): ParityAxisReport[] {
-  const findPair = (stage: BudgetStageId, nameParts: string[]) => {
-    const matchName = (m: StageBudgetMetric) =>
-      nameParts.some((p) => m.metricName.toLowerCase().includes(p.toLowerCase()));
-    const ft = metrics.find(
-      (m) => m.condition === 'failure_targeted' && m.stage === stage && matchName(m),
-    );
-    const uc = metrics.find(
-      (m) => m.condition === 'uniform_control' && m.stage === stage && matchName(m),
-    );
-    return { ft, uc };
-  };
+  const findPairById = (id: CanonicalBudgetMetricId) => ({
+    ft: metrics.find((m) => m.condition === 'failure_targeted' && m.id === id),
+    uc: metrics.find((m) => m.condition === 'uniform_control' && m.id === id),
+  });
 
-  const attempts = findPair('generation', ['candidate attempts', 'attempts']);
+  const attempts = findPairById('gen_attempts');
   const attemptsRes = compareMetricPair(attempts.ft, attempts.uc, 0, 'Exact equality');
 
-  const verify = findPair('verification', ['oracle attempts', 'phase a & b']);
+  const verify = findPairById('verify_oracle_attempts');
   const verifyRes = compareMetricPair(verify.ft, verify.uc, 0, 'Exact equality');
 
-  const probe = findPair('probing', ['probe inference', 'inference']);
+  const probe = findPairById('probe_inferences');
   const probeRes = compareMetricPair(probe.ft, probe.uc, 0.02, '<= 2% tolerance');
 
-  const tokens = findPair('fine_tuning', ['training tokens', 'tokens']);
+  const tokens = findPairById('ft_tokens');
   const tokensRes = compareMetricPair(tokens.ft, tokens.uc, 0, 'Exact equality');
 
-  const steps = findPair('fine_tuning', ['optimizer steps', 'optimizer']);
+  const steps = findPairById('ft_optimizer_steps');
   const stepsRes = compareMetricPair(steps.ft, steps.uc, 0, 'Exact equality');
 
-  const gpu = findPair('fine_tuning', ['training gpu hours', 'gpu']);
+  const gpu = findPairById('ft_gpu_hours');
   const gpuRes = compareMetricPair(gpu.ft, gpu.uc, 0.02, '<= 2% measurement tolerance');
 
   const totalComputeRes = evaluateTotalEndToEndCompute(metrics);
@@ -580,7 +605,7 @@ export function evaluateBudgetParity(metrics: StageBudgetMetric[]): ParityAxisRe
     },
     {
       id: 'parity_verification',
-      axisName: '2. Verification Workload',
+      axisName: '2. Verification Workload (Oracle Attempts)',
       targetedSummary: verifyRes.ftText,
       uniformSummary: verifyRes.ucText,
       verdict: verifyRes.verdict,
@@ -625,7 +650,7 @@ export function evaluateBudgetParity(metrics: StageBudgetMetric[]): ParityAxisRe
     },
     {
       id: 'parity_total_compute',
-      axisName: '7. Total Recorded End-to-End Compute',
+      axisName: '7. Total Recorded End-to-End Compute (5 Stages)',
       targetedSummary: totalComputeRes.ftText,
       uniformSummary: totalComputeRes.ucText,
       verdict: totalComputeRes.verdict,

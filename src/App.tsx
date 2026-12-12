@@ -7,13 +7,13 @@ import { BudgetInspector } from './components/BudgetInspector';
 import { ScenarioExplorer } from './components/ScenarioExplorer';
 import { EmpiricalResults } from './components/EmpiricalResults';
 import { PROTOCOL_SNAPSHOT } from './protocol/provenance';
-import { EmpiricalRunV2 } from './types/vgcl';
+import { EmpiricalRunV3 } from './types/vgcl';
 
 export const App: React.FC = () => {
   const [activeTab, setActiveTab] = useState<ExplorerTab>('protocol');
   const [boundariesOpen, setBoundariesOpen] = useState<boolean>(false);
   const [importedEmpiricalRun, setImportedEmpiricalRun] =
-    useState<EmpiricalRunV2 | null>(null);
+    useState<EmpiricalRunV3 | null>(null);
 
   return (
     <div className="flex min-h-screen flex-col bg-slate-50 text-slate-900">

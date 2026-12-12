@@ -35,12 +35,14 @@ export const CLUSTERS: ClusterSpec[] = [
       commit: COMMIT,
       file: 'failure_mapper.py',
       symbol: 'classify_failure',
+      line: 73,
     },
     compatibilitySource: {
       repository: REPO,
       commit: COMMIT,
       file: 'targeted_generation.py',
       symbol: 'CLUSTER_SUBTYPE_COMPATIBILITY',
+      line: 134,
     },
   },
   {
@@ -58,12 +60,14 @@ export const CLUSTERS: ClusterSpec[] = [
       commit: COMMIT,
       file: 'failure_mapper.py',
       symbol: 'classify_failure',
+      line: 73,
     },
     compatibilitySource: {
       repository: REPO,
       commit: COMMIT,
       file: 'targeted_generation.py',
       symbol: 'CLUSTER_SUBTYPE_COMPATIBILITY',
+      line: 134,
     },
   },
   {
@@ -81,12 +85,14 @@ export const CLUSTERS: ClusterSpec[] = [
       commit: COMMIT,
       file: 'failure_mapper.py',
       symbol: 'classify_failure',
+      line: 73,
     },
     compatibilitySource: {
       repository: REPO,
       commit: COMMIT,
       file: 'targeted_generation.py',
       symbol: 'CLUSTER_SUBTYPE_COMPATIBILITY',
+      line: 134,
     },
   },
   {
@@ -104,12 +110,14 @@ export const CLUSTERS: ClusterSpec[] = [
       commit: COMMIT,
       file: 'failure_mapper.py',
       symbol: 'classify_failure',
+      line: 73,
     },
     compatibilitySource: {
       repository: REPO,
       commit: COMMIT,
       file: 'targeted_generation.py',
       symbol: 'CLUSTER_SUBTYPE_COMPATIBILITY',
+      line: 134,
     },
   },
   {
@@ -127,12 +135,14 @@ export const CLUSTERS: ClusterSpec[] = [
       commit: COMMIT,
       file: 'failure_mapper.py',
       symbol: 'classify_failure',
+      line: 73,
     },
     compatibilitySource: {
       repository: REPO,
       commit: COMMIT,
       file: 'targeted_generation.py',
       symbol: 'CLUSTER_SUBTYPE_COMPATIBILITY',
+      line: 134,
     },
   },
   {
@@ -150,12 +160,14 @@ export const CLUSTERS: ClusterSpec[] = [
       commit: COMMIT,
       file: 'failure_mapper.py',
       symbol: 'classify_failure',
+      line: 73,
     },
     compatibilitySource: {
       repository: REPO,
       commit: COMMIT,
       file: 'targeted_generation.py',
       symbol: 'CLUSTER_SUBTYPE_COMPATIBILITY',
+      line: 134,
     },
   },
   {
@@ -173,12 +185,14 @@ export const CLUSTERS: ClusterSpec[] = [
       commit: COMMIT,
       file: 'failure_mapper.py',
       symbol: 'classify_failure',
+      line: 73,
     },
     compatibilitySource: {
       repository: REPO,
       commit: COMMIT,
       file: 'targeted_generation.py',
       symbol: 'CLUSTER_SUBTYPE_COMPATIBILITY',
+      line: 134,
     },
   },
   {
@@ -196,12 +210,14 @@ export const CLUSTERS: ClusterSpec[] = [
       commit: COMMIT,
       file: 'failure_mapper.py',
       symbol: 'classify_failure',
+      line: 73,
     },
     compatibilitySource: {
       repository: REPO,
       commit: COMMIT,
       file: 'targeted_generation.py',
       symbol: 'CLUSTER_SUBTYPE_COMPATIBILITY',
+      line: 134,
     },
   },
 ];

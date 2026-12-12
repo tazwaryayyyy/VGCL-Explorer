@@ -23,6 +23,7 @@ export interface SourceReference {
   commit: string;
   file: string;
   symbol?: string;
+  line?: number;
 }
 
 export interface ClusterSpec {
@@ -129,6 +130,24 @@ export type CandidateAttemptOutcome =
   | 'rejected_dedup'
   | 'infra_failure';
 
+export type AttemptOutcomeInput =
+  | {
+      outcome: 'primary_approved';
+      observedCluster: ClusterId;
+    }
+  | {
+      outcome: 'auxiliary_fallback';
+      observedCluster: ClusterId | null;
+    }
+  | {
+      outcome:
+        | 'rejected_verification'
+        | 'rejected_dedup'
+        | 'rejected_probe_passed'
+        | 'infra_failure';
+      observedCluster: null;
+    };
+
 export interface TargetedSelectionTrace {
   targetCluster: ClusterId;
   compatibleSubtypes: SubtypeId[];
@@ -146,19 +165,18 @@ export interface TargetedSelectionTrace {
 }
 
 export interface UniformSelectionTrace {
-  acceptedCountBefore: number;
+  runAcceptedCountBefore: number;
+  persistedAcceptedTotalBefore: number;
   roundRobinIndex: number;
   selectedSubtype: SubtypeId;
 }
 
-export interface ReplayStepRecord {
+interface ReplayStepBase {
   stepIndex: number;
   policy: CurriculumPolicy;
   candidateId: string;
   selectedSubtype: SubtypeId;
   targetCluster: ClusterId | null;
-  outcome: CandidateAttemptOutcome;
-  observedCluster: ClusterId | null;
   advancesAcceptedCounter: boolean;
   selectionDetail: TargetedSelectionTrace | UniformSelectionTrace;
   persistedAcceptedAfter: PersistedAcceptedCounts;
@@ -171,14 +189,29 @@ export interface ReplayStepRecord {
   cumulativeInfraFailures: number;
 }
 
+export type ReplayStepRecord = ReplayStepBase & AttemptOutcomeInput;
+
+export type ReplayStopReason = 'budget_reached' | 'safety_limit_reached';
+
+export interface ReplayArmExecution {
+  steps: ReplayStepRecord[];
+  targetReached: boolean;
+  stopReason: ReplayStopReason;
+  completedAttempts: number;
+  completedPrimaryApprovals: number;
+}
+
 export interface ReplayComparisonOutput {
   budgetMode: ReplayBudgetMode;
   budgetTarget: number;
   seed: number;
   targetCluster: ClusterId;
   initialAcceptedCounts: PersistedAcceptedCounts;
+  targeted: ReplayArmExecution;
+  uniform: ReplayArmExecution;
   targetedSteps: ReplayStepRecord[];
   uniformSteps: ReplayStepRecord[];
+  syntheticOutcomeModelUsed: boolean;
   note: string;
 }
 
@@ -192,10 +225,34 @@ export type BudgetStageId =
   | 'fine_tuning'
   | 'evaluation';
 
+export type CanonicalBudgetMetricId =
+  | 'gen_attempts'
+  | 'gen_api_calls'
+  | 'gen_compute_time'
+  | 'retry_calls'
+  | 'retry_fallbacks'
+  | 'verify_oracle_attempts'
+  | 'verify_phase_a_passes'
+  | 'verify_phase_b_passes'
+  | 'verify_compute_time'
+  | 'dedup_submissions'
+  | 'dedup_rejections'
+  | 'probe_inferences'
+  | 'probe_compute_time'
+  | 'ingest_primary_accepted'
+  | 'ingest_auxiliary'
+  | 'ingest_rejected'
+  | 'ft_tokens'
+  | 'ft_optimizer_steps'
+  | 'ft_gpu_hours'
+  | 'eval_examples'
+  | 'eval_inferences'
+  | 'eval_compute_time';
+
 export type MeasurementStatus = 'Measured' | 'Estimated' | 'Illustrative' | 'Not recorded';
 
 export interface StageBudgetMetric {
-  id: string;
+  id: CanonicalBudgetMetricId;
   stage: BudgetStageId;
   condition: CurriculumPolicy;
   metricName: string;
@@ -226,15 +283,15 @@ export interface ParityAxisReport {
 
 export type ScenarioPresetId = 'neutral' | 'favourable' | 'adverse';
 
-export type ScenarioAllocationMode = 'single_target' | 'eight_run_suite';
+export type ScenarioAllocationMode = 'single_target' | 'eight_target_sweep';
 
 export interface ScenarioConfiguration {
-  modelVersion: 'vgcl.scenario.v1';
+  modelVersion: 'vgcl.scenario.v2';
   preset: ScenarioPresetId | 'custom';
   allocationMode: ScenarioAllocationMode;
   targetCluster: ClusterId;
-  targetedTotalBudget: number;
-  uniformTotalBudget: number;
+  targetedPerRunBudget: number;
+  uniformPerRunBudget: number;
   learningResponseSlope: number;
   learningSaturationScale: number;
   attributionConfusionMatrix: number[][]; // 8x8 row-stochastic A_ij = P(observed j | actual i)
@@ -244,15 +301,15 @@ export interface ScenarioConfiguration {
 export interface ScenarioClusterResult {
   clusterId: ClusterId;
   clusterShort: string;
-  targetedExposureAllocated: number;
-  uniformExposureAllocated: number;
+  targetedExposurePerRun: number;
+  uniformExposurePerRun: number;
   targetedRawGain: number;
   uniformRawGain: number;
   targetedAttributionAdjustedGain: number;
   uniformAttributionAdjustedGain: number;
-  withinClusterContribution: number;
-  crossClusterContribution: number;
-  negativeTransferContribution: number;
+  targetedWithinClusterContribution: number;
+  targetedCrossClusterContribution: number;
+  targetedNegativeTransferContribution: number;
   differenceFromZero: number;
   policyDelta: number;
 }
@@ -262,6 +319,8 @@ export interface ScenarioSimulationOutput {
   config: ScenarioConfiguration;
   budgetMatched: boolean;
   budgetMismatchNote: string | null;
+  targetedSuiteExposure: number;
+  uniformSuiteExposure: number;
   targetedExposureVector: number[];
   uniformExposureVector: number[];
   equations: string[];
@@ -278,6 +337,20 @@ export interface ScenarioSimulationOutput {
   }[];
 }
 
+export interface EmpiricalFineTuningConfig {
+  method: string;
+  loraRank: number;
+  loraAlpha: number;
+  targetModules: string[];
+  optimizer: string;
+  learningRate: number;
+  lrScheduler: string;
+  warmupRatio: number;
+  weightDecay: number;
+  epochs: number;
+  effectiveBatchSize: number;
+}
+
 export interface EmpiricalExperimentIdentity {
   runId: string;
   sourceRepository: string;
@@ -287,7 +360,7 @@ export interface EmpiricalExperimentIdentity {
   baseModel: string;
   tokenizerId: string;
   probePolicyHash: string;
-  fineTuningConfig: string;
+  fineTuningConfig: EmpiricalFineTuningConfig;
   datasetSplitId: string;
   evaluationPolicy: string;
   exportedAt: string;
@@ -326,6 +399,7 @@ export interface EmpiricalObservation {
 }
 
 export interface EmpiricalStageBudgetEntry {
+  metricId: CanonicalBudgetMetricId;
   stage: BudgetStageId;
   condition: CurriculumPolicy;
   metricName: string;
@@ -336,8 +410,8 @@ export interface EmpiricalStageBudgetEntry {
   notes?: string;
 }
 
-export interface EmpiricalRunV2 {
-  schemaVersion: 'vgcl.empirical.v2';
+export interface EmpiricalRunV3 {
+  schemaVersion: 'vgcl.empirical.v3';
   experimentIdentity: EmpiricalExperimentIdentity;
   conditions: EmpiricalConditionSummary[];
   baselineEvaluations: EmpiricalBaselineEvaluation[];
@@ -352,10 +426,13 @@ export interface ProvenanceVerificationState {
   authenticationNote: string;
 }
 
+export type EndpointTier = 'PRIMARY' | 'SECONDARY';
+
 export interface EmpiricalClusterStatisticalRow {
   evaluationDataset: string;
   interventionCluster: ClusterId;
   evaluationCluster: ClusterId;
+  endpointTier: EndpointTier;
   baselineRate: number | null;
   targetedSeedRates: number[];
   uniformSeedRates: number[];

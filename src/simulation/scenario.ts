@@ -14,28 +14,28 @@ import {
 } from './transfer';
 
 export const SCENARIO_EQUATIONS = [
-  '1. Exposure allocation vectors (total budgets B_T, B_U): single_target concentrates B_T on target_cluster (e_target = B_T, others = 0); uniform spreads B_U evenly (B_U / 8 per cluster).',
-  '2. Perceived exposure after attribution confusion: E_tilde[k] = sum_i ( E[i] * A[i, k] ), where A[i, k] = P(observed k | actual i).',
-  '3. Saturating learning response: L(E_tilde[k]) = 1 - exp( -alpha * E_tilde[k] / S ), where alpha = learningResponseSlope and S = learningSaturationScale.',
-  '4. Hypothetical gain on evaluated cluster j: G[j] = sum_k ( L(E_tilde[k]) * T[k, j] ), decomposed into within-cluster (k = j), positive cross-cluster (k != j, T[k,j] > 0), and negative transfer (k != j, T[k,j] < 0).',
+  '1. Exposure allocation: single_target allocates per-run B_T entirely on target_cluster (e_target = B_T, others = 0); eight_target_sweep evaluates 8 independent single-target runs (one per FC_01–FC_08, each with per-run budget B_T, aggregate suite exposure = 8 * B_T) and averages the resulting gains; uniform spreads B_U evenly (B_U / 8 per cluster).',
+  '2. Perceived exposure after attribution confusion (per run): E_tilde[k] = sum_i ( E[i] * A[i, k] ), where A[i, k] = P(observed k | actual i).',
+  '3. Saturating learning response (applied inside each run before averaging): L(E_tilde[k]) = 1 - exp( -alpha * E_tilde[k] / S ), where alpha = learningResponseSlope and S = learningSaturationScale.',
+  '4. Hypothetical gain on evaluated cluster j: G[j] = sum_k ( L(E_tilde[k]) * T[k, j] ), decomposed for the targeted arm into within-cluster (k = j), positive cross-cluster (k != j, T[k,j] > 0), and negative transfer (k != j, T[k,j] < 0).',
   '5. Policy delta on cluster j: Delta[j] = G_targeted[j] - G_uniform[j].',
 ];
 
 export const SCENARIO_DESIGN_NOTES = [
   'Deterministic analytical calculation: no pseudo-random sampling is performed.',
-  'Preset parameter values, saturation scale bounds, and ±50% sensitivity perturbations are tool-chosen defaults for exploration, not empirically calibrated constants.',
-  'Single fixed-target mode models one upstream targeted run (fixed target_cluster) against an equal-total-budget uniform control run.',
+  'Preset parameter values, saturation scale bounds, and sensitivity ranges are tool-chosen defaults for exploration, not empirically calibrated constants.',
+  'Single fixed-target mode compares one targeted run (budget B_T) against one uniform run (budget B_U). Eight-target sweep averages 8 independent fixed-target runs (aggregate targeted exposure = 8 * B_T) against the uniform reference at per-run budget B_U.',
 ];
 
 export function buildPresetConfiguration(preset: ScenarioPresetId): ScenarioConfiguration {
   if (preset === 'neutral') {
     return {
-      modelVersion: 'vgcl.scenario.v1',
+      modelVersion: 'vgcl.scenario.v2',
       preset: 'neutral',
       allocationMode: 'single_target',
       targetCluster: 'FC_01_MICRO_CORRECTNESS',
-      targetedTotalBudget: 160,
-      uniformTotalBudget: 160,
+      targetedPerRunBudget: 160,
+      uniformPerRunBudget: 160,
       learningResponseSlope: 1.0,
       learningSaturationScale: 40,
       attributionConfusionMatrix: createIdentityMatrix(8),
@@ -48,13 +48,12 @@ export function buildPresetConfiguration(preset: ScenarioPresetId): ScenarioConf
       Array.from({ length: 8 }, (_, j) => (i === j ? 0.28 : 0.03)),
     );
     return {
-      modelVersion: 'vgcl.scenario.v1',
+      modelVersion: 'vgcl.scenario.v2',
       preset: 'favourable',
       allocationMode: 'single_target',
       targetCluster: 'FC_01_MICRO_CORRECTNESS',
-      // Matched total exposure across conditions (160 vs 160)
-      targetedTotalBudget: 160,
-      uniformTotalBudget: 160,
+      targetedPerRunBudget: 160,
+      uniformPerRunBudget: 160,
       learningResponseSlope: 1.1,
       learningSaturationScale: 40,
       attributionConfusionMatrix: createSymmetricConfusionMatrix(0.85),
@@ -62,7 +61,7 @@ export function buildPresetConfiguration(preset: ScenarioPresetId): ScenarioConf
     };
   }
 
-  // adverse preset: noisy attribution + negative off-diagonal interference under matched total budget
+  // adverse preset: noisy attribution + negative off-diagonal interference under matched per-run budget
   const adverseTransfer = Array.from({ length: 8 }, (_, i) =>
     Array.from({ length: 8 }, (_, j) => {
       if (i === j) return 0.12;
@@ -71,12 +70,12 @@ export function buildPresetConfiguration(preset: ScenarioPresetId): ScenarioConf
   );
 
   return {
-    modelVersion: 'vgcl.scenario.v1',
+    modelVersion: 'vgcl.scenario.v2',
     preset: 'adverse',
     allocationMode: 'single_target',
     targetCluster: 'FC_01_MICRO_CORRECTNESS',
-    targetedTotalBudget: 160,
-    uniformTotalBudget: 160,
+    targetedPerRunBudget: 160,
+    uniformPerRunBudget: 160,
     learningResponseSlope: 0.9,
     learningSaturationScale: 40,
     attributionConfusionMatrix: createSymmetricConfusionMatrix(0.4),
@@ -90,18 +89,18 @@ export function validateScenarioConfiguration(
   const errors: string[] = [];
 
   if (
-    !Number.isFinite(config.targetedTotalBudget) ||
-    config.targetedTotalBudget < 0 ||
-    config.targetedTotalBudget > 4000
+    !Number.isFinite(config.targetedPerRunBudget) ||
+    config.targetedPerRunBudget < 0 ||
+    config.targetedPerRunBudget > 4000
   ) {
-    errors.push('Targeted total exposure budget must be within [0, 4000].');
+    errors.push('Targeted per-run exposure budget must be within [0, 4000].');
   }
   if (
-    !Number.isFinite(config.uniformTotalBudget) ||
-    config.uniformTotalBudget < 0 ||
-    config.uniformTotalBudget > 4000
+    !Number.isFinite(config.uniformPerRunBudget) ||
+    config.uniformPerRunBudget < 0 ||
+    config.uniformPerRunBudget > 4000
   ) {
-    errors.push('Uniform total exposure budget must be within [0, 4000].');
+    errors.push('Uniform per-run exposure budget must be within [0, 4000].');
   }
   if (
     !Number.isFinite(config.learningResponseSlope) ||
@@ -127,6 +126,8 @@ export function validateScenarioConfiguration(
 export function buildExposureVectors(config: ScenarioConfiguration): {
   targetedExposureVector: number[];
   uniformExposureVector: number[];
+  targetedSuiteExposure: number;
+  uniformSuiteExposure: number;
 } {
   const n = CANONICAL_CLUSTER_IDS.length;
   const targetIdx = CANONICAL_CLUSTER_IDS.indexOf(config.targetCluster);
@@ -134,20 +135,41 @@ export function buildExposureVectors(config: ScenarioConfiguration): {
     throw new Error(`Invalid targetCluster: ${config.targetCluster}`);
   }
 
+  // Per-cluster average targeted exposure per run across the active mode:
+  // - single_target: B_T concentrated on target_cluster
+  // - eight_target_sweep: mean of 8 independent single-target runs => B_T / 8 average per cluster
+  //   across the 8-run sweep (aggregate exposure = 8 * B_T). Note: gains are NOT computed from
+  //   this averaged vector; each of the 8 runs applies nonlinear L(E_tilde) independently.
   const targetedExposureVector =
     config.allocationMode === 'single_target'
       ? CANONICAL_CLUSTER_IDS.map((_, idx) =>
-          idx === targetIdx ? config.targetedTotalBudget : 0,
+          idx === targetIdx ? config.targetedPerRunBudget : 0,
         )
-      : CANONICAL_CLUSTER_IDS.map(() =>
-          Number((config.targetedTotalBudget / n).toFixed(4)),
-        );
+      : CANONICAL_CLUSTER_IDS.map(() => config.targetedPerRunBudget / n);
 
-  const uniformExposureVector = CANONICAL_CLUSTER_IDS.map(() =>
-    Number((config.uniformTotalBudget / n).toFixed(4)),
+  const uniformExposureVector = CANONICAL_CLUSTER_IDS.map(
+    () => config.uniformPerRunBudget / n,
   );
 
-  return { targetedExposureVector, uniformExposureVector };
+  const targetedSuiteExposure =
+    config.allocationMode === 'single_target'
+      ? config.targetedPerRunBudget
+      : config.targetedPerRunBudget * n;
+  const uniformSuiteExposure = config.uniformPerRunBudget;
+
+  return {
+    targetedExposureVector,
+    uniformExposureVector,
+    targetedSuiteExposure,
+    uniformSuiteExposure,
+  };
+}
+
+interface GainDecomposition {
+  total: number[];
+  within: number[];
+  crossPositive: number[];
+  negative: number[];
 }
 
 function evaluateExposureVectorGains(
@@ -156,12 +178,7 @@ function evaluateExposureVectorGains(
   transfer: number[][],
   slope: number,
   scale: number,
-): {
-  total: number[];
-  within: number[];
-  crossPositive: number[];
-  negative: number[];
-} {
+): GainDecomposition {
   const n = CANONICAL_CLUSTER_IDS.length;
   const perceived = Array.from({ length: n }, (_, k) =>
     exposureVector.reduce((sum, expI, i) => sum + expI * confusion[i][k], 0),
@@ -191,6 +208,79 @@ function evaluateExposureVectorGains(
   return { total, within, crossPositive, negative };
 }
 
+function evaluateTargetedArmGains(
+  config: ScenarioConfiguration,
+  confusion: number[][],
+): GainDecomposition {
+  const n = CANONICAL_CLUSTER_IDS.length;
+
+  if (config.allocationMode === 'single_target') {
+    const targetIdx = CANONICAL_CLUSTER_IDS.indexOf(config.targetCluster);
+    const vec = CANONICAL_CLUSTER_IDS.map((_, idx) =>
+      idx === targetIdx ? config.targetedPerRunBudget : 0,
+    );
+    return evaluateExposureVectorGains(
+      vec,
+      confusion,
+      config.transferAssumptionMatrix,
+      config.learningResponseSlope,
+      config.learningSaturationScale,
+    );
+  }
+
+  // eight_target_sweep: evaluate 8 independent single-target runs (one per cluster m)
+  // applying nonlinear L(E_tilde) inside each run, then average across the 8 interventions.
+  const avg: GainDecomposition = {
+    total: Array.from({ length: n }, () => 0),
+    within: Array.from({ length: n }, () => 0),
+    crossPositive: Array.from({ length: n }, () => 0),
+    negative: Array.from({ length: n }, () => 0),
+  };
+
+  for (let m = 0; m < n; m++) {
+    const singleRunVec = CANONICAL_CLUSTER_IDS.map((_, idx) =>
+      idx === m ? config.targetedPerRunBudget : 0,
+    );
+    const runResult = evaluateExposureVectorGains(
+      singleRunVec,
+      confusion,
+      config.transferAssumptionMatrix,
+      config.learningResponseSlope,
+      config.learningSaturationScale,
+    );
+    for (let j = 0; j < n; j++) {
+      avg.total[j] += runResult.total[j] / n;
+      avg.within[j] += runResult.within[j] / n;
+      avg.crossPositive[j] += runResult.crossPositive[j] / n;
+      avg.negative[j] += runResult.negative[j] / n;
+    }
+  }
+
+  return avg;
+}
+
+function computeBoundedSensitivityBounds(
+  baseValue: number,
+  minBound: number,
+  maxBound: number,
+  zeroFallbackHigh: number,
+): { low: number; high: number; isSymmetricFiftyPct: boolean } {
+  if (baseValue <= 0) {
+    return {
+      low: minBound,
+      high: Math.min(maxBound, zeroFallbackHigh),
+      isSymmetricFiftyPct: false,
+    };
+  }
+  const rawLow = baseValue * 0.5;
+  const rawHigh = baseValue * 1.5;
+  const low = Math.max(minBound, Math.min(baseValue, rawLow));
+  const high = Math.min(maxBound, Math.max(baseValue, rawHigh));
+  const isSymmetricFiftyPct =
+    Math.abs(low - rawLow) < 1e-9 && Math.abs(high - rawHigh) < 1e-9;
+  return { low, high, isSymmetricFiftyPct };
+}
+
 export function evaluateScenario(
   config: ScenarioConfiguration,
 ): ScenarioSimulationOutput {
@@ -199,15 +289,16 @@ export function evaluateScenario(
     throw new Error(errors.join(' '));
   }
 
-  const { targetedExposureVector, uniformExposureVector } =
-    buildExposureVectors(config);
-
-  const targeted = evaluateExposureVectorGains(
+  const {
     targetedExposureVector,
+    uniformExposureVector,
+    targetedSuiteExposure,
+    uniformSuiteExposure,
+  } = buildExposureVectors(config);
+
+  const targeted = evaluateTargetedArmGains(
+    config,
     config.attributionConfusionMatrix,
-    config.transferAssumptionMatrix,
-    config.learningResponseSlope,
-    config.learningSaturationScale,
   );
 
   const uniform = evaluateExposureVectorGains(
@@ -219,13 +310,7 @@ export function evaluateScenario(
   );
 
   const identity = createIdentityMatrix(8);
-  const targetedIdeal = evaluateExposureVectorGains(
-    targetedExposureVector,
-    identity,
-    config.transferAssumptionMatrix,
-    config.learningResponseSlope,
-    config.learningSaturationScale,
-  );
+  const targetedIdeal = evaluateTargetedArmGains(config, identity);
   const uniformIdeal = evaluateExposureVectorGains(
     uniformExposureVector,
     identity,
@@ -237,56 +322,44 @@ export function evaluateScenario(
   const clusterResults: ScenarioClusterResult[] = CANONICAL_CLUSTER_IDS.map(
     (clusterId, j) => {
       const meta = getClusterById(clusterId);
-      const tAdj = Number(targeted.total[j].toFixed(4));
-      const uAdj = Number(uniform.total[j].toFixed(4));
+      const tAdj = targeted.total[j];
+      const uAdj = uniform.total[j];
       return {
         clusterId,
         clusterShort: meta.shortCode,
-        targetedExposureAllocated: targetedExposureVector[j],
-        uniformExposureAllocated: uniformExposureVector[j],
-        targetedRawGain: Number(targetedIdeal.total[j].toFixed(4)),
-        uniformRawGain: Number(uniformIdeal.total[j].toFixed(4)),
+        targetedExposurePerRun: targetedExposureVector[j],
+        uniformExposurePerRun: uniformExposureVector[j],
+        targetedRawGain: targetedIdeal.total[j],
+        uniformRawGain: uniformIdeal.total[j],
         targetedAttributionAdjustedGain: tAdj,
         uniformAttributionAdjustedGain: uAdj,
-        withinClusterContribution: Number(targeted.within[j].toFixed(4)),
-        crossClusterContribution: Number(targeted.crossPositive[j].toFixed(4)),
-        negativeTransferContribution: Number(targeted.negative[j].toFixed(4)),
+        targetedWithinClusterContribution: targeted.within[j],
+        targetedCrossClusterContribution: targeted.crossPositive[j],
+        targetedNegativeTransferContribution: targeted.negative[j],
         differenceFromZero: tAdj,
-        policyDelta: Number((tAdj - uAdj).toFixed(4)),
+        policyDelta: tAdj - uAdj,
       };
     },
   );
 
-  const meanTargetedGain = Number(
-    (
-      clusterResults.reduce((s, c) => s + c.targetedAttributionAdjustedGain, 0) /
-      clusterResults.length
-    ).toFixed(4),
-  );
-  const meanUniformGain = Number(
-    (
-      clusterResults.reduce((s, c) => s + c.uniformAttributionAdjustedGain, 0) /
-      clusterResults.length
-    ).toFixed(4),
-  );
-  const meanPolicyDelta = Number((meanTargetedGain - meanUniformGain).toFixed(4));
+  const meanTargetedGain =
+    clusterResults.reduce((s, c) => s + c.targetedAttributionAdjustedGain, 0) /
+    clusterResults.length;
+  const meanUniformGain =
+    clusterResults.reduce((s, c) => s + c.uniformAttributionAdjustedGain, 0) /
+    clusterResults.length;
+  const meanPolicyDelta = meanTargetedGain - meanUniformGain;
 
   const budgetMatched =
-    Math.abs(config.targetedTotalBudget - config.uniformTotalBudget) <= 1e-6;
+    Math.abs(config.targetedPerRunBudget - config.uniformPerRunBudget) <= 1e-6;
   const budgetMismatchNote = budgetMatched
     ? null
-    : `Budget mismatch: Targeted total exposure (${config.targetedTotalBudget}) differs from Uniform total exposure (${config.uniformTotalBudget}); do not interpret as a matched-budget comparison.`;
+    : `Per-run budget mismatch: Targeted per-run exposure (${config.targetedPerRunBudget}) differs from Uniform per-run exposure (${config.uniformPerRunBudget}); do not interpret as a matched per-run budget comparison.`;
 
   const computeMeanDeltaFor = (patch: Partial<ScenarioConfiguration>): number => {
     const next: ScenarioConfiguration = { ...config, ...patch };
     const vecs = buildExposureVectors(next);
-    const t = evaluateExposureVectorGains(
-      vecs.targetedExposureVector,
-      next.attributionConfusionMatrix,
-      next.transferAssumptionMatrix,
-      next.learningResponseSlope,
-      next.learningSaturationScale,
-    );
+    const t = evaluateTargetedArmGains(next, next.attributionConfusionMatrix);
     const u = evaluateExposureVectorGains(
       vecs.uniformExposureVector,
       next.attributionConfusionMatrix,
@@ -299,66 +372,76 @@ export function evaluateScenario(
     return mt - mu;
   };
 
-  const lowBudget = Math.max(10, config.targetedTotalBudget * 0.5);
-  const highBudget = Math.min(4000, config.targetedTotalBudget * 1.5);
-  const lowSlope = Math.max(0.05, config.learningResponseSlope * 0.5);
-  const highSlope = Math.min(5, config.learningResponseSlope * 1.5);
-  const lowScale = Math.max(1, config.learningSaturationScale * 0.5);
-  const highScale = Math.min(500, config.learningSaturationScale * 1.5);
+  const budgetBounds = computeBoundedSensitivityBounds(
+    config.targetedPerRunBudget,
+    0,
+    4000,
+    80,
+  );
+  const slopeBounds = computeBoundedSensitivityBounds(
+    config.learningResponseSlope,
+    0.05,
+    5,
+    1.0,
+  );
+  const scaleBounds = computeBoundedSensitivityBounds(
+    config.learningSaturationScale,
+    1,
+    500,
+    40,
+  );
 
   const sensitivity = [
     {
-      parameter: 'Matched Total Exposure (±50%)',
-      lowValueLabel: `${lowBudget.toFixed(0)}`,
-      highValueLabel: `${highBudget.toFixed(0)}`,
-      deltaSwing: Number(
-        Math.abs(
+      parameter: budgetBounds.isSymmetricFiftyPct
+        ? 'Matched Per-Run Exposure (±50%)'
+        : `Matched Per-Run Exposure (${budgetBounds.low.toFixed(0)} → ${budgetBounds.high.toFixed(0)})`,
+      lowValueLabel: `${budgetBounds.low.toFixed(0)}`,
+      highValueLabel: `${budgetBounds.high.toFixed(0)}`,
+      deltaSwing: Math.abs(
+        computeMeanDeltaFor({
+          targetedPerRunBudget: budgetBounds.high,
+          uniformPerRunBudget: budgetBounds.high,
+        }) -
           computeMeanDeltaFor({
-            targetedTotalBudget: highBudget,
-            uniformTotalBudget: highBudget,
-          }) -
-            computeMeanDeltaFor({
-              targetedTotalBudget: lowBudget,
-              uniformTotalBudget: lowBudget,
-            }),
-        ).toFixed(4),
+            targetedPerRunBudget: budgetBounds.low,
+            uniformPerRunBudget: budgetBounds.low,
+          }),
       ),
     },
     {
-      parameter: 'Learning Slope alpha (±50%)',
-      lowValueLabel: `${lowSlope.toFixed(2)}`,
-      highValueLabel: `${highSlope.toFixed(2)}`,
-      deltaSwing: Number(
-        Math.abs(
-          computeMeanDeltaFor({ learningResponseSlope: highSlope }) -
-            computeMeanDeltaFor({ learningResponseSlope: lowSlope }),
-        ).toFixed(4),
+      parameter: slopeBounds.isSymmetricFiftyPct
+        ? 'Learning Slope alpha (±50%)'
+        : `Learning Slope alpha (${slopeBounds.low.toFixed(2)} → ${slopeBounds.high.toFixed(2)})`,
+      lowValueLabel: `${slopeBounds.low.toFixed(2)}`,
+      highValueLabel: `${slopeBounds.high.toFixed(2)}`,
+      deltaSwing: Math.abs(
+        computeMeanDeltaFor({ learningResponseSlope: slopeBounds.high }) -
+          computeMeanDeltaFor({ learningResponseSlope: slopeBounds.low }),
       ),
     },
     {
       parameter: 'Attribution Diagonal (0.30 → 0.95)',
       lowValueLabel: '0.30',
       highValueLabel: '0.95',
-      deltaSwing: Number(
-        Math.abs(
+      deltaSwing: Math.abs(
+        computeMeanDeltaFor({
+          attributionConfusionMatrix: createSymmetricConfusionMatrix(0.95),
+        }) -
           computeMeanDeltaFor({
-            attributionConfusionMatrix: createSymmetricConfusionMatrix(0.95),
-          }) -
-            computeMeanDeltaFor({
-              attributionConfusionMatrix: createSymmetricConfusionMatrix(0.3),
-            }),
-        ).toFixed(4),
+            attributionConfusionMatrix: createSymmetricConfusionMatrix(0.3),
+          }),
       ),
     },
     {
-      parameter: 'Saturation Scale S (±50%)',
-      lowValueLabel: `${lowScale.toFixed(0)}`,
-      highValueLabel: `${highScale.toFixed(0)}`,
-      deltaSwing: Number(
-        Math.abs(
-          computeMeanDeltaFor({ learningSaturationScale: highScale }) -
-            computeMeanDeltaFor({ learningSaturationScale: lowScale }),
-        ).toFixed(4),
+      parameter: scaleBounds.isSymmetricFiftyPct
+        ? 'Saturation Scale S (±50%)'
+        : `Saturation Scale S (${scaleBounds.low.toFixed(0)} → ${scaleBounds.high.toFixed(0)})`,
+      lowValueLabel: `${scaleBounds.low.toFixed(0)}`,
+      highValueLabel: `${scaleBounds.high.toFixed(0)}`,
+      deltaSwing: Math.abs(
+        computeMeanDeltaFor({ learningSaturationScale: scaleBounds.high }) -
+          computeMeanDeltaFor({ learningSaturationScale: scaleBounds.low }),
       ),
     },
   ];
@@ -368,6 +451,8 @@ export function evaluateScenario(
     config,
     budgetMatched,
     budgetMismatchNote,
+    targetedSuiteExposure,
+    uniformSuiteExposure,
     targetedExposureVector,
     uniformExposureVector,
     equations: SCENARIO_EQUATIONS,
