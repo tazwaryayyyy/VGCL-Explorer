@@ -72,6 +72,7 @@ function logGamma(z: number): number {
 /**
  * Continued fraction for regularized incomplete beta I_x(a, b).
  * Precision parameters (eps = 3e-14, fpmin = 1e-300) match upstream statistical_analysis.py.
+ * Throws explicitly if maxIter (200) iterations complete without convergence.
  */
 function betacf(a: number, b: number, x: number): number {
   const maxIter = 200;
@@ -102,12 +103,17 @@ function betacf(a: number, b: number, x: number): number {
     d = 1 / d;
     const del = d * c;
     h *= del;
-    if (Math.abs(del - 1) < eps) break;
+    if (Math.abs(del - 1) < eps) return h;
   }
-  return h;
+  throw new Error(
+    `Incomplete beta continued fraction failed to converge for a=${a}, b=${b}, x=${x}`,
+  );
 }
 
-function regularizedIncompleteBeta(a: number, b: number, x: number): number {
+export function regularizedIncompleteBeta(a: number, b: number, x: number): number {
+  if (!Number.isFinite(a) || !Number.isFinite(b) || a <= 0 || b <= 0) {
+    throw new Error(`Beta shape parameters must be finite and positive (got a=${a}, b=${b})`);
+  }
   if (x <= 0) return 0;
   if (x >= 1) return 1;
   const bt = Math.exp(

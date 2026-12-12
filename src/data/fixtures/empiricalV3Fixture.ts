@@ -10,7 +10,7 @@ export const EMPIRICAL_V3_SCHEMA_FIXTURE: EmpiricalRunV3 = {
   experimentIdentity: {
     runId: 'schema-fixture-vgcl-v3-dryrun',
     sourceRepository: 'tazwaryayyyy/VGCL_Pipeline',
-    commitSha: '00dd40b61f3265b089b2c54f8f82cf578dbbfaec',
+    commitSha: '00dd40b61f3265b089b2c54f8a82cf578dbbfaec',
     experimentFreezeRef: 'docs/EXPERIMENT_FREEZE.md',
     generatorModel: 'schema-fixture-generator',
     baseModel: 'Qwen2.5-1.5B-Instruct',

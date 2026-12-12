@@ -1,6 +1,6 @@
 # VGCL Explorer
 
-An interactive, client-side companion to [VGCL Pipeline](https://github.com/tazwaryayyyy/VGCL_Pipeline) (pinned reference commit `00dd40b61f3265b089b2c54f8f82cf578dbbfaec`) for inspecting its verification workflow, curriculum-selection policies, resource parity, explicit-assumption scenario models, and validated empirical exports.
+An interactive, client-side companion to [VGCL Pipeline](https://github.com/tazwaryayyyy/VGCL_Pipeline) (pinned reference commit `00dd40b61f3265b089b2c54f8a82cf578dbbfaec`) for inspecting its verification workflow, curriculum-selection policies, resource parity, explicit-assumption scenario models, and validated empirical exports.
 
 ## Current Prototype Status & Scientific Boundaries
 
@@ -8,9 +8,9 @@ VGCL Explorer separates **Implemented** upstream logic from **Pre-registered** s
 
 - **Protocol Explorer**: Models the three-zone architecture (Local Generation & Verification, Remote Model Probing on frozen `Qwen2.5-1.5B-Instruct`, and Local Ingestion & Eligibility) plus the separate uncompleted Training & Evaluation zone, using the canonical `FC_01_MICRO_CORRECTNESS`–`FC_08_UNKNOWN` taxonomy (`failure_mapper.py` ordering) and Subtypes `A`–`F`, with pinned file and line anchors (`#L...`).
 - **Curriculum Replay**: Reproduces the upstream targeted subtype scheduler (`SubtypeScheduler.select`: fixed `target_cluster`, persisted accepted subtype stratum intersected with compatible subtypes, fresh scheduler-local never-attempted priority, $w_s = 1 + 0.5 r_s$) and uniform invocation-local accepted-count round-robin (`accepted = 0` per run, independent of pre-existing SQLite counts), exposing both fixed candidate-attempt budgets and fixed primary-approval targets. Uses a deterministic TypeScript scheduler implementation cross-checked against upstream Python scheduler rules with synthetic probe-outcome probabilities clearly marked as illustrative.
-- **Budget Inspector**: Displays stage-level accounting and a 7-axis Budget Parity Inspector (`Measured match`, `Estimated match`, `Illustrative match`, `Mismatched`, `Not established`) matched strictly by canonical `CanonicalBudgetMetricId`, enforcing unit compatibility and keeping unrecorded metrics as `null`.
+- **Budget Inspector**: Displays stage-level accounting and a 7-axis Budget Parity Inspector (`Measured match`, `Estimated match`, `Illustrative match`, `Mismatched`, `Not established`) matched strictly by canonical `CanonicalBudgetMetricId`, enforcing unit compatibility, summing only the five instrumented compute metrics for Axis 7 (excluding syntax retry, deduplication, and ingestion compute time), and keeping unrecorded metrics as `null`.
 - **Scenario Explorer**: Provides deterministic, explicit `vgcl.scenario.v2` equations and 8×8 matrices (attribution confusion $A_{ij}$ and transfer assumptions $T_{ij}$) with fixed-target exposure vectors under matched per-run budgets, supporting both Single Target and Eight-Target Scenario Sweep modes (evaluating nonlinear $L(\tilde{E})$ per run before averaging across all 8 single-target interventions), Neutral/Favourable/Adverse presets, and strict input validation. Simulated results are purely illustrative and do not predict empirical VGCL outcomes.
-- **Empirical Results**: Validates experiment exports against the JSON Schema 2020-12 `vgcl.empirical.v3` contract (full 40-hex commit SHA, structured `fineTuningConfig`, canonical `stageBudgets.metricId`) with dataset- and intervention-scoped seed aggregation, Cohen's $d$ primary effect size (plus supplementary Hedges' $g$), Welch's t-test, tier-scoped Holm-Bonferroni correction (`PRIMARY` vs `SECONDARY`), and an 8×8 transfer matrix. Defaults to empty until validated runs are completed upstream.
+- **Empirical Results**: Validates experiment exports against the JSON Schema 2020-12 `vgcl.empirical.v3` contract (full 40-hex commit SHA, structured `fineTuningConfig`, canonical `stageBudgets.metricId`) with dataset- and intervention-scoped seed aggregation, pre-registered seed schedule verification (`[42, 1337, 2026]`), Cohen's $d$ primary effect size (plus supplementary Hedges' $g$), Welch's t-test, and an 8×8 partial transfer matrix. Supports primary cluster-level Pass@1 analysis and partial off-target cluster transfer breakdown rather than the complete registered secondary endpoint family (`Overall Pass@1`, `Pass@10`, `Transfer Matrix Density`, `Cross-Cluster Transfer`, `Difficulty-Stratified Improvement`). Defaults to empty until validated runs are completed upstream.
 
 ## Package Manager & Scripts (Bun)
 
@@ -29,6 +29,6 @@ bun run build                # Build production bundle
 
 ## Reference
 
-- [VGCL Pipeline (pinned commit 00dd40b)](https://github.com/tazwaryayyyy/VGCL_Pipeline/tree/00dd40b61f3265b089b2c54f8f82cf578dbbfaec)
-- [Experiment Freeze](https://github.com/tazwaryayyyy/VGCL_Pipeline/blob/00dd40b61f3265b089b2c54f8f82cf578dbbfaec/docs/EXPERIMENT_FREEZE.md)
-- [Reproducibility Protocol](https://github.com/tazwaryayyyy/VGCL_Pipeline/blob/00dd40b61f3265b089b2c54f8f82cf578dbbfaec/docs/REPRODUCIBILITY.md)
+- [VGCL Pipeline (pinned commit 00dd40b)](https://github.com/tazwaryayyyy/VGCL_Pipeline/tree/00dd40b61f3265b089b2c54f8a82cf578dbbfaec)
+- [Experiment Freeze](https://github.com/tazwaryayyyy/VGCL_Pipeline/blob/00dd40b61f3265b089b2c54f8a82cf578dbbfaec/docs/EXPERIMENT_FREEZE.md)
+- [Reproducibility Protocol](https://github.com/tazwaryayyyy/VGCL_Pipeline/blob/00dd40b61f3265b089b2c54f8a82cf578dbbfaec/docs/REPRODUCIBILITY.md)

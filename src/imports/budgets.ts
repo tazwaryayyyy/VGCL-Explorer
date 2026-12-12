@@ -467,7 +467,7 @@ function compareMetricPair(
   };
 }
 
-function evaluateTotalEndToEndCompute(metrics: StageBudgetMetric[]): {
+function evaluateFiveStageComputeSum(metrics: StageBudgetMetric[]): {
   verdict: ParityVerdict;
   ftText: string;
   ucText: string;
@@ -516,14 +516,15 @@ function evaluateTotalEndToEndCompute(metrics: StageBudgetMetric[]): {
     ucSum += uc.value;
   }
 
-  const toleranceRule = '<= 2% across all 5 explicit compute IDs in compatible units';
+  const toleranceRule =
+    '<= 2% across 5 instrumented compute stages (excludes retry, dedup, ingestion)';
 
   if (missingStages.length > 0) {
     return {
       verdict: 'Not established',
       ftText: 'Incomplete',
       ucText: 'Incomplete',
-      detail: `Unrecorded compute stages: ${missingStages.join(', ')}. End-to-end parity remains Not established.`,
+      detail: `Unrecorded compute stages: ${missingStages.join(', ')}. Parity across the 5 instrumented stages remains Not established.`,
       toleranceRule,
     };
   }
@@ -533,7 +534,7 @@ function evaluateTotalEndToEndCompute(metrics: StageBudgetMetric[]): {
       verdict: 'Not established',
       ftText: 'Incompatible units',
       ucText: 'Incompatible units',
-      detail: `Compute stages report mixed units (${Array.from(units).join(', ')}); cannot sum end-to-end expenditure.`,
+      detail: `Compute stages report mixed units (${Array.from(units).join(', ')}); cannot sum 5-stage compute expenditure.`,
       toleranceRule,
     };
   }
@@ -561,8 +562,8 @@ function evaluateTotalEndToEndCompute(metrics: StageBudgetMetric[]): {
     ucText,
     detail:
       diffRatio > 0.02
-        ? `End-to-end compute diverges by ${(diffRatio * 100).toFixed(1)}% across 5 stages.`
-        : `Summed across all 5 compute stages (diff ${(diffRatio * 100).toFixed(2)}%).`,
+        ? `5-stage instrumented compute sum diverges by ${(diffRatio * 100).toFixed(1)}% (excludes retry, dedup, ingestion).`
+        : `Summed across 5 instrumented compute stages (excludes retry, dedup, ingestion; diff ${(diffRatio * 100).toFixed(2)}%).`,
     toleranceRule,
   };
 }
@@ -591,7 +592,7 @@ export function evaluateBudgetParity(metrics: StageBudgetMetric[]): ParityAxisRe
   const gpu = findPairById('ft_gpu_hours');
   const gpuRes = compareMetricPair(gpu.ft, gpu.uc, 0.02, '<= 2% measurement tolerance');
 
-  const totalComputeRes = evaluateTotalEndToEndCompute(metrics);
+  const fiveStageComputeRes = evaluateFiveStageComputeSum(metrics);
 
   return [
     {
@@ -650,12 +651,12 @@ export function evaluateBudgetParity(metrics: StageBudgetMetric[]): ParityAxisRe
     },
     {
       id: 'parity_total_compute',
-      axisName: '7. Total Recorded End-to-End Compute (5 Stages)',
-      targetedSummary: totalComputeRes.ftText,
-      uniformSummary: totalComputeRes.ucText,
-      verdict: totalComputeRes.verdict,
-      rationale: totalComputeRes.detail,
-      toleranceRule: totalComputeRes.toleranceRule,
+      axisName: '7. Sum of Five Instrumented Compute Stages',
+      targetedSummary: fiveStageComputeRes.ftText,
+      uniformSummary: fiveStageComputeRes.ucText,
+      verdict: fiveStageComputeRes.verdict,
+      rationale: fiveStageComputeRes.detail,
+      toleranceRule: fiveStageComputeRes.toleranceRule,
     },
   ];
 }

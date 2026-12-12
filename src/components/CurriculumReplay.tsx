@@ -213,15 +213,27 @@ export const CurriculumReplay: React.FC = () => {
               <div>rejected_verification: {(SYNTHETIC_OUTCOME_PROBABILITIES.rejected_verification * 100).toFixed(0)}%</div>
               <div>rejected_probe_passed: {(SYNTHETIC_OUTCOME_PROBABILITIES.rejected_probe_passed * 100).toFixed(0)}%</div>
               <div>rejected_dedup: {(SYNTHETIC_OUTCOME_PROBABILITIES.rejected_dedup * 100).toFixed(0)}%</div>
-              <div>auxiliary_fallback: {(SYNTHETIC_OUTCOME_PROBABILITIES.auxiliary_fallback * 100).toFixed(0)}%</div>
-              <div>primary_approved*: {(SYNTHETIC_OUTCOME_PROBABILITIES.primary_approved * 100).toFixed(0)}%</div>
+              <div>
+                auxiliary_fallback (base / UC): {(SYNTHETIC_OUTCOME_PROBABILITIES.auxiliary_fallback * 100).toFixed(0)}%
+              </div>
+              <div>
+                primary_approved (pre-align / UC): {(SYNTHETIC_OUTCOME_PROBABILITIES.primary_approved * 100).toFixed(0)}%
+              </div>
             </div>
-            <p className="mt-2 text-[11px] text-slate-600">
-              *For failure_targeted runs, {(SYNTHETIC_TARGET_ALIGNMENT_PROBABILITY * 100).toFixed(0)}% of
-              probed failures match target_cluster (VALIDATED → primary_approved); the remaining{' '}
-              {((1 - SYNTHETIC_TARGET_ALIGNMENT_PROBABILITY) * 100).toFixed(0)}% drift to another
-              compatible cluster and are routed to auxiliary_fallback (UNVERIFIED), matching
-              quality_gates.py.
+            <div className="mt-2 rounded border border-slate-200 bg-slate-50 px-2.5 py-1.5 font-mono text-[11px] text-slate-700">
+              Targeted Effective Post-Alignment ({(SYNTHETIC_TARGET_ALIGNMENT_PROBABILITY * 100).toFixed(0)}% aligned): primary_approved ={' '}
+              {(SYNTHETIC_OUTCOME_PROBABILITIES.primary_approved * SYNTHETIC_TARGET_ALIGNMENT_PROBABILITY * 100).toFixed(2)}% · total auxiliary_fallback ={' '}
+              {(
+                (SYNTHETIC_OUTCOME_PROBABILITIES.auxiliary_fallback +
+                  SYNTHETIC_OUTCOME_PROBABILITIES.primary_approved *
+                    (1 - SYNTHETIC_TARGET_ALIGNMENT_PROBABILITY)) *
+                100
+              ).toFixed(2)}%
+            </div>
+            <p className="mt-1.5 text-[11px] text-slate-600">
+              For failure_targeted runs, the {(SYNTHETIC_OUTCOME_PROBABILITIES.primary_approved * 100).toFixed(0)}% pre-alignment mass splits into{' '}
+              {(SYNTHETIC_TARGET_ALIGNMENT_PROBABILITY * 100).toFixed(0)}% aligned to target_cluster (VALIDATED → primary_approved, 30.24%) and{' '}
+              {((1 - SYNTHETIC_TARGET_ALIGNMENT_PROBABILITY) * 100).toFixed(0)}% drifted to another compatible cluster (UNVERIFIED → auxiliary_fallback, +11.76% added to 6% base = 17.76%), matching quality_gates.py.
             </p>
           </div>
         )}

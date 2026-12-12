@@ -49,6 +49,10 @@ describe('VGCL Explorer UI & Interactive Workflows', () => {
       screen.getByText('Targeted Scheduler vs. Uniform Accepted-Count Round-Robin'),
     ).toBeTruthy();
     expect(screen.getByText(/Synthetic Probe Attribution Active/i)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Inspect Outcome Probabilities' }));
+    expect(screen.getByText(/primary_approved \(pre-align \/ UC\): 42%/i)).toBeTruthy();
+    expect(screen.getAllByText(/30\.24%/).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText(/17\.76%/).length).toBeGreaterThanOrEqual(1);
     fireEvent.click(screen.getByRole('button', { name: 'Step' }));
     expect(screen.getByText('2 / 36')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Reset' }));
@@ -57,6 +61,7 @@ describe('VGCL Explorer UI & Interactive Workflows', () => {
     // Budget tab
     fireEvent.click(screen.getByRole('button', { name: 'Budget' }));
     expect(screen.getByText('Budget Parity & Resource Accounting')).toBeTruthy();
+    expect(screen.getByText('7. Sum of Five Instrumented Compute Stages')).toBeTruthy();
     expect(screen.getAllByText('Not established').length).toBeGreaterThanOrEqual(7);
     fireEvent.click(screen.getByRole('button', { name: 'Inspect Illustrative Fixture' }));
     expect(screen.getAllByText('Illustrative match').length).toBeGreaterThanOrEqual(1);
@@ -113,6 +118,8 @@ describe('VGCL Explorer UI & Interactive Workflows', () => {
     );
     expect(screen.getByText(/Qwen\/Qwen2\.5-1\.5B-Instruct/)).toBeTruthy();
     expect(screen.getByText('PRIMARY')).toBeTruthy();
+    expect(screen.getAllByText('OFF_TARGET_CLUSTER')).toHaveLength(7);
+    expect(screen.getByText('Pre-Registered Endpoint Coverage (docs/EXPERIMENT_FREEZE.md)')).toBeTruthy();
     expect(screen.getByText('Cohen d')).toBeTruthy();
     expect(screen.getByText('Hedges g')).toBeTruthy();
 

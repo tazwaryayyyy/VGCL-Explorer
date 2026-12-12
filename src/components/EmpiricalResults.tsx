@@ -163,9 +163,11 @@ export const EmpiricalResults: React.FC<EmpiricalResultsProps> = ({
         </h1>
         <p className="mt-1.5 max-w-3xl text-sm leading-relaxed text-slate-600">
           Imports completed experimental exports with per-seed observations scoped by benchmark
-          dataset and intervention cluster, Cohen’s d (primary) and Hedges’ g (supplementary),
-          Welch’s t-tests, and tier-scoped Holm-Bonferroni correction. Local JSON validation never
-          treats user-supplied metadata as cryptographic proof.
+          dataset and intervention cluster, pre-registered seed schedule checks ([42, 1337, 2026]),
+          Cohen’s d (primary) and Hedges’ g (supplementary), and Welch’s t-tests. Supports primary
+          cluster-level Pass@1 analysis and partial off-target cluster breakdown rather than the full
+          registered secondary endpoint suite. Local JSON validation never treats user-supplied
+          metadata as cryptographic proof.
         </p>
       </section>
 
@@ -440,17 +442,31 @@ export const EmpiricalResults: React.FC<EmpiricalResultsProps> = ({
             </div>
           </section>
 
+          {/* Seed Schedule Compliance Alert */}
+          {auditReport && !auditReport.seedScheduleCompliant && (
+            <div
+              role="status"
+              className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-xs text-amber-900"
+            >
+              <strong>Pre-registered Seed Schedule Not Met:</strong> Active scope uses FT seeds [
+              {auditReport.observedTargetedSeeds.join(', ') || 'none'}] and UC seeds [
+              {auditReport.observedUniformSeeds.join(', ') || 'none'}] rather than the registered
+              schedule [42, 1337, 2026]. All Welch comparisons below are downgraded to{' '}
+              <span className="font-semibold">Exploratory Welch</span>.
+            </div>
+          )}
+
           {/* Statistical Inference Table */}
           <section className="rounded-xl border border-slate-200 bg-white p-5">
             <div className="border-b border-slate-200 pb-3">
               <h2 className="text-base font-semibold text-slate-900">
-                Seed-Level Statistical Comparison ({activeDataset} ·{' '}
+                Cluster-Level Pass@1 Comparison ({activeDataset} ·{' '}
                 {activeIntervention.slice(0, 5)} vs Uniform Control)
               </h2>
               <p className="text-xs text-slate-500">
-                Reports endpoint tier (PRIMARY targeted vs SECONDARY off-target), baseline, arm
-                means/SDs, absolute difference, primary Cohen’s d, supplementary Hedges’ g, Welch
-                p-value, and tier-scoped Holm-adjusted p-value.
+                Reports PRIMARY target cluster Pass@1 and 7 OFF_TARGET_CLUSTER breakdown rows (with
+                Holm adjustment scoped to each group, not the full registered secondary endpoint
+                family), baseline, arm means/SDs, Cohen’s d, Hedges’ g, and Welch p-values.
               </p>
             </div>
 
@@ -459,7 +475,7 @@ export const EmpiricalResults: React.FC<EmpiricalResultsProps> = ({
                 <thead>
                   <tr className="border-b border-slate-200 text-slate-500">
                     <th className="py-2 pr-3 font-medium">Eval Cluster</th>
-                    <th className="py-2 pr-3 font-medium">Tier</th>
+                    <th className="py-2 pr-3 font-medium">Grouping</th>
                     <th className="py-2 pr-3 font-medium">Baseline</th>
                     <th className="py-2 pr-3 font-medium text-blue-700">FT Mean (SD)</th>
                     <th className="py-2 pr-3 font-medium text-teal-700">UC Mean (SD)</th>
@@ -467,7 +483,7 @@ export const EmpiricalResults: React.FC<EmpiricalResultsProps> = ({
                     <th className="py-2 pr-3 font-medium">Cohen d</th>
                     <th className="py-2 pr-3 font-medium">Hedges g</th>
                     <th className="py-2 pr-3 font-medium">Welch p</th>
-                    <th className="py-2 pr-3 font-medium">Holm p</th>
+                    <th className="py-2 pr-3 font-medium">Group Holm p</th>
                     <th className="py-2 font-medium">Inference Status</th>
                   </tr>
                 </thead>
@@ -535,13 +551,48 @@ export const EmpiricalResults: React.FC<EmpiricalResultsProps> = ({
             </div>
 
             {auditReport && (
-              <div className="mt-4 rounded-lg border border-slate-200 bg-slate-50 p-4 text-xs text-slate-700 space-y-1">
-                <div className="font-semibold text-slate-900">
-                  Statistical Design & Limitations
+              <div className="mt-4 space-y-4">
+                <div className="rounded-lg border border-slate-200 bg-white p-4">
+                  <div className="text-xs font-semibold text-slate-900">
+                    Pre-Registered Endpoint Coverage (docs/EXPERIMENT_FREEZE.md)
+                  </div>
+                  <div className="mt-2 grid grid-cols-1 gap-2 md:grid-cols-2 lg:grid-cols-3 text-xs">
+                    {auditReport.registeredEndpoints.map((ep) => (
+                      <div
+                        key={ep.name}
+                        className="rounded border border-slate-200 bg-slate-50/70 p-2.5"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-medium text-slate-900">{ep.name}</span>
+                          <span
+                            className={`rounded border px-1.5 py-0.5 font-mono text-[10px] ${
+                              ep.explorerStatus === 'Evaluated'
+                                ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                                : ep.explorerStatus === 'Partial (Descriptive)'
+                                  ? 'border-amber-200 bg-amber-50 text-amber-800'
+                                  : 'border-slate-200 bg-slate-100 text-slate-600'
+                            }`}
+                          >
+                            {ep.explorerStatus}
+                          </span>
+                        </div>
+                        <div className="mt-1 font-mono text-[10px] text-slate-500">
+                          Tier: {ep.registeredTier}
+                        </div>
+                        <p className="mt-1 text-[11px] text-slate-600">{ep.note}</p>
+                      </div>
+                    ))}
+                  </div>
                 </div>
-                {auditReport.limitations.map((lim, i) => (
-                  <div key={i}>• {lim}</div>
-                ))}
+
+                <div className="rounded-lg border border-slate-200 bg-slate-50 p-4 text-xs text-slate-700 space-y-1">
+                  <div className="font-semibold text-slate-900">
+                    Statistical Design & Limitations
+                  </div>
+                  {auditReport.limitations.map((lim, i) => (
+                    <div key={i}>• {lim}</div>
+                  ))}
+                </div>
               </div>
             )}
           </section>

@@ -4,7 +4,7 @@ import { CANONICAL_SUBTYPE_IDS } from './subtypes';
 
 /**
  * Authoritative compatibility mapping from VGCL_Pipeline targeted_generation.py
- * at commit 00dd40b61f3265b089b2c54f8f82cf578dbbfaec.
+ * at commit 00dd40b61f3265b089b2c54f8a82cf578dbbfaec.
  */
 export const CLUSTER_SUBTYPE_COMPATIBILITY: Record<ClusterId, readonly SubtypeId[]> = {
   FC_01_MICRO_CORRECTNESS: ['A', 'B', 'D', 'F'],

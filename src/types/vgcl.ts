@@ -426,7 +426,7 @@ export interface ProvenanceVerificationState {
   authenticationNote: string;
 }
 
-export type EndpointTier = 'PRIMARY' | 'SECONDARY';
+export type EndpointTier = 'PRIMARY' | 'OFF_TARGET_CLUSTER';
 
 export interface EmpiricalClusterStatisticalRow {
   evaluationDataset: string;
@@ -434,6 +434,9 @@ export interface EmpiricalClusterStatisticalRow {
   evaluationCluster: ClusterId;
   endpointTier: EndpointTier;
   baselineRate: number | null;
+  targetedSeeds: number[];
+  uniformSeeds: number[];
+  seedScheduleCompliant: boolean;
   targetedSeedRates: number[];
   uniformSeedRates: number[];
   targetedMean: number | null;

@@ -5,11 +5,13 @@ import {
   createUnrecordedBudgetLedger,
   evaluateBudgetParity,
 } from '../src/imports/budgets';
+import { buildStatisticalAudit } from '../src/statistics/audit';
 import {
   computeCohensD,
   computeHedgesG,
   holmBonferroniAdjust,
   mean,
+  regularizedIncompleteBeta,
   sampleStandardDeviation,
   welchTTest,
 } from '../src/statistics/effectSizes';
@@ -111,16 +113,21 @@ describe('7-Axis Budget Parity & Missing Measurement Rules', () => {
     const parity = evaluateBudgetParity(matchedLedger);
     expect(parity.find((p) => p.id === 'parity_attempts')?.verdict).toBe('Estimated match');
     expect(parity.find((p) => p.id === 'parity_tokens')?.verdict).toBe('Mismatched');
-    expect(parity.find((p) => p.id === 'parity_total_compute')?.verdict).toBe('Measured match');
+    const fiveStageAxis = parity.find((p) => p.id === 'parity_total_compute');
+    expect(fiveStageAxis?.axisName).toBe('7. Sum of Five Instrumented Compute Stages');
+    expect(fiveStageAxis?.verdict).toBe('Measured match');
   });
 });
 
 describe("Statistical Calculations (Cohen's d, Hedges' g, Welch t, Tier-Scoped Holm-Bonferroni)", () => {
-  it('returns null for empty mean and <2 observation SD or zero-variance inference', () => {
+  it('returns null for empty mean and <2 observation SD or zero-variance inference, and throws on beta non-convergence', () => {
     expect(mean([])).toBeNull();
     expect(sampleStandardDeviation([0.5])).toBeNull();
     expect(computeCohensD([0.5, 0.5], [0.5, 0.5])).toBeNull();
     expect(welchTTest([0.5, 0.5], [0.5, 0.5])).toBeNull();
+    expect(() => regularizedIncompleteBeta(1e6, 1e6, 0.499999)).toThrow(
+      /failed to converge/i,
+    );
   });
 
   it("computes unrounded full-precision Cohen's d, Hedges' g, Welch t-test, and Holm-Bonferroni", () => {
@@ -215,14 +222,16 @@ describe("Statistical Calculations (Cohen's d, Hedges' g, Welch t, Tier-Scoped H
     );
 
     expect(fc01Rows[0].endpointTier).toBe('PRIMARY');
-    expect(fc01Rows[1].endpointTier).toBe('SECONDARY');
-    // PRIMARY tier has size m=1 so Holm p equals raw p without secondary multiplicity penalty
+    expect(fc01Rows[0].seedScheduleCompliant).toBe(true);
+    expect(fc01Rows[1].endpointTier).toBe('OFF_TARGET_CLUSTER');
+    // PRIMARY grouping has size m=1 so Holm p equals raw p
     expect(fc01Rows[0].holmAdjustedPValue).toBeCloseTo(fc01Rows[0].rawPValue!, 12);
     expect(fc01Rows[0].inferenceStatus).toContain('Confirmatory Welch');
 
     expect(fc02Rows[0].targetedSeedRates).toHaveLength(2);
     expect(fc02Rows[0].targetedMean).toBeCloseTo(0.69, 12);
     expect(fc02Rows[1].endpointTier).toBe('PRIMARY');
+    expect(fc02Rows[1].seedScheduleCompliant).toBe(false);
     expect(fc02Rows[1].inferenceStatus).toContain('Exploratory Welch');
 
     // Missing observations in secondary-bench-v2 return null rather than 0
@@ -240,5 +249,46 @@ describe("Statistical Calculations (Cohen's d, Hedges' g, Welch t, Tier-Scoped H
     expect(matrix[0][0]).not.toBeNull();
     expect(matrix[1][0]).not.toBeNull();
     expect(matrix[2][0]).toBeNull();
+  });
+
+  it('downgrades 3 arbitrary unregistered seeds to Exploratory Welch and reports registered endpoint coverage', () => {
+    const unregisteredRun: EmpiricalRunV3 = JSON.parse(
+      JSON.stringify(EMPIRICAL_V3_SCHEMA_FIXTURE),
+    );
+    // Replace FT seed 2026 with unregistered seed 9999 (still n=3 per arm!)
+    const targetCond = unregisteredRun.conditions.find(
+      (c) => c.conditionId === 'ft-fc01-seed2026',
+    );
+    if (targetCond) targetCond.trainingSeed = 9999;
+    unregisteredRun.observations.forEach((o) => {
+      if (o.conditionId === 'ft-fc01-seed2026') {
+        o.trainingSeed = 9999;
+      }
+    });
+
+    const rows = computeClusterStatistics(
+      unregisteredRun,
+      'holdout-eval-v1',
+      'FC_01_MICRO_CORRECTNESS',
+    );
+    expect(rows[0].targetedSeeds).toEqual([42, 1337, 9999]);
+    expect(rows[0].seedScheduleCompliant).toBe(false);
+    expect(rows[0].inferenceStatus).toContain('Exploratory Welch');
+    expect(rows[0].inferenceStatus).toContain('unregistered seed schedule');
+
+    const audit = buildStatisticalAudit(
+      unregisteredRun,
+      'holdout-eval-v1',
+      'FC_01_MICRO_CORRECTNESS',
+    );
+    expect(audit.seedScheduleCompliant).toBe(false);
+    expect(audit.registeredEndpoints).toHaveLength(6);
+    expect(
+      audit.registeredEndpoints.find((e) => e.name === 'Pass@10')?.explorerStatus,
+    ).toBe('Not evaluated');
+    expect(
+      audit.registeredEndpoints.find((e) => e.name === 'Difficulty-Stratified Improvement')
+        ?.explorerStatus,
+    ).toBe('Not evaluated');
   });
 });
