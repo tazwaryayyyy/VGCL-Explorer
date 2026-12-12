@@ -141,4 +141,36 @@ describe('vgcl.empirical.v3 Import Validator', () => {
     const hugePayload = ' '.repeat(5 * 1024 * 1024 + 64);
     expect(validateEmpiricalV3Payload(hugePayload, 10).valid).toBe(false);
   });
+
+  it('reconciles condition summaries against stageBudgets (per-run mean convention) and rejects contradictions', () => {
+    // 1. Both FT and UC arms match internally (120 attempts in conditions, 500 in stageBudgets;
+    //    1,500,000 tokens in conditions, 2,000,000 in stageBudgets) -> must reject cross-representation disagreement
+    const mismatchBoth = cloneFixture();
+    mismatchBoth.stageBudgets.forEach((b: { metricId: string; value: number | null }) => {
+      if (b.metricId === 'gen_attempts') b.value = 500;
+      if (b.metricId === 'ft_tokens') b.value = 2000000;
+    });
+    const resBoth = validateEmpiricalV3Payload(JSON.stringify(mismatchBoth));
+    expect(resBoth.valid).toBe(false);
+    expect(resBoth.errors.some((e) => e.includes('Cross-representation mismatch') && e.includes('gen_attempts'))).toBe(true);
+    expect(resBoth.errors.some((e) => e.includes('Cross-representation mismatch') && e.includes('ft_tokens'))).toBe(true);
+
+    // 2. Submitting 3-seed sums (360 / 4,500,000 / 10.2) in stageBudgets when conditions list per-run budgets must reject with per-run mean explanation
+    const sumInStage = cloneFixture();
+    sumInStage.stageBudgets.forEach((b: { metricId: string; value: number | null }) => {
+      if (b.metricId === 'gen_attempts') b.value = 360;
+      if (b.metricId === 'ft_tokens') b.value = 4500000;
+      if (b.metricId === 'ft_gpu_hours') b.value = 10.2;
+    });
+    const resSum = validateEmpiricalV3Payload(JSON.stringify(sumInStage));
+    expect(resSum.valid).toBe(false);
+    expect(resSum.errors.some((e) => e.includes('per-run mean'))).toBe(true);
+
+    // 3. Recorded stageBudgets ft_gpu_hours while condition computeGpuHours is null -> must reject
+    const nullCondGpu = cloneFixture();
+    nullCondGpu.conditions[0].computeGpuHours = null;
+    const resNullGpu = validateEmpiricalV3Payload(JSON.stringify(nullCondGpu));
+    expect(resNullGpu.valid).toBe(false);
+    expect(resNullGpu.errors.some((e) => e.includes('ft_gpu_hours'))).toBe(true);
+  });
 });

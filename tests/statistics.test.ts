@@ -469,4 +469,75 @@ describe("Statistical Calculations (Cohen's d, Hedges' g, Welch t, Tier-Scoped H
         ?.explorerStatus,
     ).toBe('Not evaluated');
   });
+
+  it('never marks PRIMARY endpoint coverage as Evaluated/Confirmatory when zero variance across seeds makes Welch unevaluable', () => {
+    const zeroVarRun = createCompliantMeasuredRun();
+    // Set identical PRIMARY cluster outcomes across all 3 seeds within each arm (zero variance!)
+    zeroVarRun.observations.forEach((o) => {
+      if (o.evaluationCluster === 'FC_01_MICRO_CORRECTNESS') {
+        o.successes = o.policy === 'failure_targeted' ? 30 : 22;
+        o.trials = 50;
+      }
+    });
+
+    const rows = computeClusterStatistics(
+      zeroVarRun,
+      'holdout-eval-v1',
+      'FC_01_MICRO_CORRECTNESS',
+    );
+    expect(rows[0].seedScheduleCompliant).toBe(true);
+    expect(rows[0].budgetParityPassed).toBe(true);
+    expect(rows[0].statisticalTestStatus).toBe('Zero variance');
+    expect(rows[0].confirmatoryStatus).toBe('Descriptive only');
+    expect(rows[0].rawPValue).toBeNull();
+
+    const audit = buildStatisticalAudit(
+      zeroVarRun,
+      'holdout-eval-v1',
+      'FC_01_MICRO_CORRECTNESS',
+    );
+    expect(audit.seedScheduleCompliant).toBe(true);
+    expect(audit.budgetParityPassed).toBe(true);
+    expect(audit.primaryStatisticalTestStatus).toBe('Zero variance');
+    expect(audit.primaryConfirmatory).toBe(false);
+
+    const primaryCoverage = audit.registeredEndpoints.find(
+      (e) => e.name === 'Cluster-specific Pass@1 improvement',
+    );
+    expect(primaryCoverage?.explorerStatus).toBe('Partial (Descriptive)');
+    expect(primaryCoverage?.note).toContain('zero variance');
+    expect(primaryCoverage?.note).not.toContain('Evaluated as Confirmatory');
+    expect(audit.limitations.some((l) => l.includes('zero variance'))).toBe(true);
+  });
+
+  it('withholds Confirmatory status when condition budgets and stageBudgets both match across arms internally but disagree with each other', () => {
+    const conflictingRun = createCompliantMeasuredRun();
+    // Conditions say 120 attempts / 1,500,000 tokens / 3.4 GPU-hrs in BOTH arms,
+    // while stageBudgets say 500 attempts / 2,000,000 tokens / 6.0 GPU-hrs in BOTH arms!
+    conflictingRun.stageBudgets.forEach((b) => {
+      if (b.metricId === 'gen_attempts') b.value = 500;
+      if (b.metricId === 'ft_tokens') b.value = 2000000;
+      if (b.metricId === 'ft_gpu_hours') b.value = 6.0;
+    });
+
+    const rows = computeClusterStatistics(
+      conflictingRun,
+      'holdout-eval-v1',
+      'FC_01_MICRO_CORRECTNESS',
+    );
+    expect(rows[0].statisticalTestStatus).toBe('Welch evaluated');
+    expect(rows[0].budgetParityPassed).toBe(false);
+    expect(rows[0].confirmatoryStatus).toBe('Exploratory (non-confirmatory)');
+
+    const audit = buildStatisticalAudit(
+      conflictingRun,
+      'holdout-eval-v1',
+      'FC_01_MICRO_CORRECTNESS',
+    );
+    expect(audit.budgetParityPassed).toBe(false);
+    expect(audit.primaryConfirmatory).toBe(false);
+    expect(
+      audit.budgetParityIssues.some((i) => i.includes('Cross-representation mismatch')),
+    ).toBe(true);
+  });
 });

@@ -703,6 +703,129 @@ export function evaluateBudgetParity(
   ];
 }
 
+export const EMPIRICAL_STAGE_BUDGET_AGGREGATION_CONVENTION = 'per_run_mean' as const;
+
+function nearlyEqual(a: number, b: number): boolean {
+  return Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b));
+}
+
+/**
+ * Reconciles condition-level summaries (`conditions`) against stage-level ledger entries (`stageBudgets`).
+ *
+ * Aggregation convention (`per_run_mean`):
+ * Because `vgcl.empirical.v3.stageBudgets` stores a single entry per `(metricId, condition)` policy arm
+ * without per-seed or per-intervention breakdown, each `stageBudgets` entry represents the PER-RUN
+ * (per-seed mean) budget for that policy arm—NOT the multi-seed sum across runs.
+ *
+ * Reconciled pairs:
+ * - `conditions[].candidateAttempts` <-> `stageBudgets[gen_attempts]`
+ * - `conditions[].trainingTokens`    <-> `stageBudgets[ft_tokens]`
+ * - `conditions[].computeGpuHours`   <-> `stageBudgets[ft_gpu_hours]`
+ */
+export function reconcileConditionAndStageBudgets(
+  run: EmpiricalRunV3,
+  activeIntervention?: ClusterId,
+): string[] {
+  const issues: string[] = [];
+  const policies: ('failure_targeted' | 'uniform_control')[] = [
+    'failure_targeted',
+    'uniform_control',
+  ];
+
+  for (const policy of policies) {
+    const conds = run.conditions.filter((c) => {
+      if (c.policy !== policy) return false;
+      if (policy === 'failure_targeted' && activeIntervention !== undefined) {
+        return c.targetCluster === activeIntervention;
+      }
+      return true;
+    });
+    if (conds.length === 0) continue;
+
+    // 1. candidateAttempts <-> gen_attempts
+    const attemptsSum = conds.reduce((acc, c) => acc + c.candidateAttempts, 0);
+    const attemptsMean = attemptsSum / conds.length;
+    const genAttemptsEntry = run.stageBudgets.find(
+      (e) => e.condition === policy && e.metricId === 'gen_attempts',
+    );
+    if (genAttemptsEntry) {
+      if (genAttemptsEntry.value === null) {
+        issues.push(
+          `Cross-representation mismatch for ${policy} gen_attempts: conditions report candidateAttempts (per-run mean ${Number(attemptsMean.toFixed(6))}), whereas stageBudgets gen_attempts is Not recorded (null).`,
+        );
+      } else if (!nearlyEqual(genAttemptsEntry.value, attemptsMean)) {
+        issues.push(
+          `Cross-representation mismatch for ${policy} gen_attempts: stageBudgets reports ${genAttemptsEntry.value}, whereas per-run mean of condition candidateAttempts is ${Number(attemptsMean.toFixed(6))} (sum ${attemptsSum} across ${conds.length} condition(s); stageBudgets represent per-run mean values).`,
+        );
+      }
+    }
+
+    // 2. trainingTokens <-> ft_tokens
+    const ftTokensEntry = run.stageBudgets.find(
+      (e) => e.condition === policy && e.metricId === 'ft_tokens',
+    );
+    if (ftTokensEntry) {
+      const nonNullTokens = conds
+        .map((c) => c.trainingTokens)
+        .filter((v): v is number => v !== null && Number.isFinite(v));
+      const nullTokenCount = conds.length - nonNullTokens.length;
+
+      if (ftTokensEntry.value !== null) {
+        if (nullTokenCount > 0) {
+          issues.push(
+            `Cross-representation mismatch for ${policy} ft_tokens: stageBudgets records ${ftTokensEntry.value}, whereas ${nullTokenCount} of ${conds.length} condition(s) have null trainingTokens.`,
+          );
+        } else {
+          const tokensSum = nonNullTokens.reduce((acc, v) => acc + v, 0);
+          const tokensMean = tokensSum / nonNullTokens.length;
+          if (!nearlyEqual(ftTokensEntry.value, tokensMean)) {
+            issues.push(
+              `Cross-representation mismatch for ${policy} ft_tokens: stageBudgets reports ${ftTokensEntry.value}, whereas per-run mean of condition trainingTokens is ${Number(tokensMean.toFixed(6))} (sum ${tokensSum} across ${conds.length} condition(s); stageBudgets represent per-run mean values).`,
+            );
+          }
+        }
+      } else if (nonNullTokens.length > 0) {
+        issues.push(
+          `Cross-representation mismatch for ${policy} ft_tokens: ${nonNullTokens.length} condition(s) record trainingTokens, whereas stageBudgets ft_tokens is Not recorded (null).`,
+        );
+      }
+    }
+
+    // 3. computeGpuHours <-> ft_gpu_hours
+    const ftGpuEntry = run.stageBudgets.find(
+      (e) => e.condition === policy && e.metricId === 'ft_gpu_hours',
+    );
+    if (ftGpuEntry) {
+      const nonNullGpu = conds
+        .map((c) => c.computeGpuHours)
+        .filter((v): v is number => v !== null && Number.isFinite(v));
+      const nullGpuCount = conds.length - nonNullGpu.length;
+
+      if (ftGpuEntry.value !== null) {
+        if (nullGpuCount > 0) {
+          issues.push(
+            `Cross-representation mismatch for ${policy} ft_gpu_hours: stageBudgets records ${ftGpuEntry.value}, whereas ${nullGpuCount} of ${conds.length} condition(s) have null computeGpuHours.`,
+          );
+        } else {
+          const gpuSum = nonNullGpu.reduce((acc, v) => acc + v, 0);
+          const gpuMean = gpuSum / nonNullGpu.length;
+          if (!nearlyEqual(ftGpuEntry.value, gpuMean)) {
+            issues.push(
+              `Cross-representation mismatch for ${policy} ft_gpu_hours: stageBudgets reports ${ftGpuEntry.value}, whereas per-run mean of condition computeGpuHours is ${Number(gpuMean.toFixed(6))} (sum ${Number(gpuSum.toFixed(6))} across ${conds.length} condition(s); stageBudgets represent per-run mean values).`,
+            );
+          }
+        }
+      } else if (nonNullGpu.length > 0) {
+        issues.push(
+          `Cross-representation mismatch for ${policy} ft_gpu_hours: ${nonNullGpu.length} condition(s) record computeGpuHours, whereas stageBudgets ft_gpu_hours is Not recorded (null).`,
+        );
+      }
+    }
+  }
+
+  return issues;
+}
+
 export interface EmpiricalBudgetComplianceResult {
   passed: boolean;
   axes: ParityAxisReport[];
@@ -721,8 +844,9 @@ export interface EmpiricalBudgetComplianceResult {
 
 /**
  * Verifies measured identical-budget prerequisites across BOTH condition-level summaries
- * (candidateAttempts, trainingTokens, computeGpuHours) and all 7 canonical stage-budget axes.
- * Missing (null / Not recorded), Estimated, Illustrative, or Mismatched entries never pass.
+ * (candidateAttempts, trainingTokens, computeGpuHours) and all 7 canonical stage-budget axes,
+ * including cross-representation reconciliation between `conditions` and `stageBudgets`.
+ * Missing (null / Not recorded), Estimated, Illustrative, Mismatched, or contradictory entries never pass.
  */
 export function evaluateEmpiricalBudgetCompliance(
   run: EmpiricalRunV3,
@@ -848,6 +972,9 @@ export function evaluateEmpiricalBudgetCompliance(
       }
     }
   }
+
+  // Reconcile condition summaries against stageBudgets under per_run_mean convention
+  issues.push(...reconcileConditionAndStageBudgets(run, activeIntervention));
 
   const axes = evaluateBudgetParity(mapEmpiricalBudgetsToLedger(run.stageBudgets), {
     continuousComputeTolerance,

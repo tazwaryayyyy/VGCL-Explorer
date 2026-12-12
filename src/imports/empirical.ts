@@ -2,7 +2,7 @@ import Ajv2020 from 'ajv/dist/2020';
 import addFormats from 'ajv-formats';
 import schemaJson from '../../schemas/vgcl.empirical.v3.schema.json';
 import { CANONICAL_CLUSTER_IDS } from '../protocol/clusters';
-import { CANONICAL_STAGE_BY_METRIC_ID } from './budgets';
+import { CANONICAL_STAGE_BY_METRIC_ID, reconcileConditionAndStageBudgets } from './budgets';
 import { EmpiricalRunV3, ProvenanceVerificationState } from '../types/vgcl';
 
 export const MAX_EMPIRICAL_IMPORT_BYTES = 5 * 1024 * 1024;
@@ -315,6 +315,9 @@ export function validateEmpiricalV3Payload(
       );
     }
   }
+
+  // 5. Reconcile condition budgets against stageBudgets (per-run mean convention)
+  semanticErrors.push(...reconcileConditionAndStageBudgets(data));
 
   if (semanticErrors.length > 0) {
     return {

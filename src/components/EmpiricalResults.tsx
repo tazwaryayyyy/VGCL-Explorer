@@ -206,7 +206,8 @@ export const EmpiricalResults: React.FC<EmpiricalResultsProps> = ({
                 • Treatment & control conditions with complete 8-cluster dataset coverage (successes ≤ trials)
               </div>
               <div>
-                • Dataset-specific baseline evaluations (FC_01–FC_08) and canonical stageBudgets.metricId parity
+                • Dataset-specific baseline evaluations (FC_01–FC_08) and canonical stageBudgets.metricId
+                parity (per-run mean convention reconciled against conditions)
               </div>
             </div>
 
@@ -442,38 +443,51 @@ export const EmpiricalResults: React.FC<EmpiricalResultsProps> = ({
             </div>
           </section>
 
-          {/* Protocol Compliance Alerts (Seeds & Measured Budget Parity) */}
-          {auditReport && (!auditReport.seedScheduleCompliant || !auditReport.budgetParityPassed) && (
-            <div
-              role="status"
-              className="space-y-2 rounded-lg border border-amber-300 bg-amber-50 p-4 text-xs text-amber-900"
-            >
-              {!auditReport.seedScheduleCompliant && (
-                <div>
-                  <strong>Pre-registered Seed Schedule Not Met:</strong> Active scope uses FT seeds [
-                  {auditReport.observedTargetedSeeds.join(', ') || 'none'}] and UC seeds [
-                  {auditReport.observedUniformSeeds.join(', ') || 'none'}] rather than the registered
-                  schedule [42, 1337, 2026].
-                </div>
-              )}
-              {!auditReport.budgetParityPassed && (
-                <div>
-                  <strong>Measured Budget Parity Not Verified:</strong> Confirmatory status requires
-                  measured identical budgets across conditions and all 7 canonical stage-budget axes.
-                  Welch’s t-test and effect sizes remain computed below, while protocol confirmatory
-                  status is downgraded to <span className="font-semibold">Exploratory</span>:
-                  <ul className="mt-1 list-disc space-y-0.5 pl-5 font-mono text-[11px]">
-                    {auditReport.budgetParityIssues.slice(0, 5).map((issue, idx) => (
-                      <li key={idx}>{issue}</li>
-                    ))}
-                    {auditReport.budgetParityIssues.length > 5 && (
-                      <li>+{auditReport.budgetParityIssues.length - 5} additional budget parity issue(s)</li>
-                    )}
-                  </ul>
-                </div>
-              )}
-            </div>
-          )}
+          {/* Protocol Compliance & Test Evaluability Alerts */}
+          {auditReport &&
+            (!auditReport.seedScheduleCompliant ||
+              !auditReport.budgetParityPassed ||
+              auditReport.primaryStatisticalTestStatus !== 'Welch evaluated') && (
+              <div
+                role="status"
+                className="space-y-2 rounded-lg border border-amber-300 bg-amber-50 p-4 text-xs text-amber-900"
+              >
+                {auditReport.primaryStatisticalTestStatus !== 'Welch evaluated' && (
+                  <div>
+                    <strong>Primary Test Not Evaluable ({auditReport.primaryStatisticalTestStatus}):</strong>{' '}
+                    {auditReport.primaryStatisticalTestStatus === 'Zero variance'
+                      ? 'Outcomes are identical across seeds in both arms, so Welch’s t-test is undefined and the primary endpoint remains Descriptive only (never Confirmatory).'
+                      : auditReport.primaryStatisticalTestStatus === 'Insufficient sample size'
+                        ? 'Fewer than 2 seeds with valid trials in one or both arms; Welch’s t-test is not evaluable.'
+                        : 'No observations are available for the active dataset and intervention scope.'}
+                  </div>
+                )}
+                {!auditReport.seedScheduleCompliant && (
+                  <div>
+                    <strong>Pre-registered Seed Schedule Not Met:</strong> Active scope uses FT seeds [
+                    {auditReport.observedTargetedSeeds.join(', ') || 'none'}] and UC seeds [
+                    {auditReport.observedUniformSeeds.join(', ') || 'none'}] rather than the registered
+                    schedule [42, 1337, 2026].
+                  </div>
+                )}
+                {!auditReport.budgetParityPassed && (
+                  <div>
+                    <strong>Measured Budget Parity Not Verified:</strong> Confirmatory status requires
+                    measured identical budgets across conditions and all 7 canonical stage-budget axes
+                    (with per-run mean reconciliation). Welch’s t-test and effect sizes remain computed
+                    below when evaluable, while protocol confirmatory status is withheld:
+                    <ul className="mt-1 list-disc space-y-0.5 pl-5 font-mono text-[11px]">
+                      {auditReport.budgetParityIssues.slice(0, 5).map((issue, idx) => (
+                        <li key={idx}>{issue}</li>
+                      ))}
+                      {auditReport.budgetParityIssues.length > 5 && (
+                        <li>+{auditReport.budgetParityIssues.length - 5} additional budget parity issue(s)</li>
+                      )}
+                    </ul>
+                  </div>
+                )}
+              </div>
+            )}
 
           {/* Statistical Inference Table */}
           <section className="rounded-xl border border-slate-200 bg-white p-5">
@@ -485,8 +499,8 @@ export const EmpiricalResults: React.FC<EmpiricalResultsProps> = ({
               <p className="text-xs text-slate-500">
                 Reports PRIMARY target cluster Pass@1 and 7 OFF_TARGET_CLUSTER exploratory breakdown
                 rows (Holm adjustment scoped to each group, not the full registered secondary
-                endpoint family). Only a PRIMARY row satisfying both [42, 1337, 2026] seeds and
-                Measured budget parity achieves Confirmatory status.
+                endpoint family). Only an evaluable PRIMARY Welch test satisfying both [42, 1337,
+                2026] seeds and Measured budget parity achieves Confirmatory status.
               </p>
             </div>
 
