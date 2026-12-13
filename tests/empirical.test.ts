@@ -8,6 +8,9 @@ function cloneFixture() {
 
 describe('vgcl.empirical.v3 Import Validator', () => {
   it('accepts a valid vgcl.empirical.v3 export while keeping provenanceAuthenticated false', () => {
+    expect(EMPIRICAL_V3_SCHEMA_FIXTURE.experimentIdentity.commitSha).toBe(
+      'f8e9bb1d5a2f0f1434f987de5dc9460d62099ece',
+    );
     const res = validateEmpiricalV3Payload(
       JSON.stringify(EMPIRICAL_V3_SCHEMA_FIXTURE),
     );

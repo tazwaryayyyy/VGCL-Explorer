@@ -1,6 +1,6 @@
 MIT License
 
-Copyright (c) 2026 VGCL Explorer Contributors
+Copyright (c) 2026 Tazwar Ahnaf Enan
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -19,10 +19,3 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-
---------------------------------------------------------------------------------
-Upstream Attribution:
-Protocol definitions, failure-cluster identifiers, algorithmic subtype taxonomy,
-compatibility constraints, and curriculum-selection rules reference:
-tazwaryayyyy/VGCL_Pipeline (MIT License), pinned at commit:
-00dd40b61f3265b089b2c54f8a82cf578dbbfaec

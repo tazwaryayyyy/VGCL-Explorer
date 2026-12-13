@@ -500,7 +500,11 @@ export const EmpiricalResults: React.FC<EmpiricalResultsProps> = ({
                 Reports PRIMARY target cluster Pass@1 and 7 OFF_TARGET_CLUSTER exploratory breakdown
                 rows (Holm adjustment scoped to each group, not the full registered secondary
                 endpoint family). Only an evaluable PRIMARY Welch test satisfying both [42, 1337,
-                2026] seeds and Measured budget parity achieves Confirmatory status.
+                2026] seeds and Measured budget parity achieves Confirmatory status.{' '}
+                <span className="font-medium text-slate-700">
+                  Confirmatory means: Protocol-compliant confirmatory analysis: eligible for
+                  registered inference. Outcome and statistical significance are reported separately.
+                </span>
               </p>
             </div>
 
@@ -578,6 +582,11 @@ export const EmpiricalResults: React.FC<EmpiricalResultsProps> = ({
                       <td className="py-2.5 font-sans text-[11px] text-slate-600">
                         <div className="mb-0.5">
                           <span
+                            title={
+                              row.confirmatoryStatus === 'Confirmatory'
+                                ? 'Protocol-compliant confirmatory analysis: eligible for registered inference. Outcome and statistical significance are reported separately.'
+                                : undefined
+                            }
                             className={`inline-block rounded border px-1.5 py-0.5 font-mono text-[10px] font-semibold ${
                               row.confirmatoryStatus === 'Confirmatory'
                                 ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
@@ -589,6 +598,12 @@ export const EmpiricalResults: React.FC<EmpiricalResultsProps> = ({
                             {row.confirmatoryStatus}
                           </span>
                         </div>
+                        {row.confirmatoryStatus === 'Confirmatory' && (
+                          <div className="mb-0.5 text-[11px] font-medium text-emerald-900">
+                            Protocol-compliant confirmatory analysis: eligible for registered
+                            inference. Outcome and statistical significance are reported separately.
+                          </div>
+                        )}
                         <div>{row.inferenceStatus}</div>
                       </td>
                     </tr>

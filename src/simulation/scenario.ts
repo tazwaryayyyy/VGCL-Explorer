@@ -14,7 +14,7 @@ import {
 } from './transfer';
 
 export const SCENARIO_EQUATIONS = [
-  '1. Exposure allocation: single_target allocates per-run B_T entirely on target_cluster (e_target = B_T, others = 0); eight_target_sweep evaluates 8 independent single-target runs (one per FC_01–FC_08, each with per-run budget B_T, aggregate suite exposure = 8 * B_T) and averages the resulting gains; uniform spreads B_U evenly (B_U / 8 per cluster).',
+  '1. Exposure allocation: Single-target: per-run budget comparison (B_T vs. B_U) allocating B_T entirely on target_cluster (e_target = B_T, others = 0). Eight-target sweep: eight independent runs, eight times the aggregate targeted exposure (8 * B_T vs. B_U), averaging nonlinear gains across FC_01–FC_08; uniform spreads B_U evenly (B_U / 8 per cluster).',
   '2. Perceived exposure after attribution confusion (per run): E_tilde[k] = sum_i ( E[i] * A[i, k] ), where A[i, k] = P(observed k | actual i).',
   '3. Saturating learning response (applied inside each run before averaging): L(E_tilde[k]) = 1 - exp( -alpha * E_tilde[k] / S ), where alpha = learningResponseSlope and S = learningSaturationScale.',
   '4. Hypothetical gain on evaluated cluster j: G[j] = sum_k ( L(E_tilde[k]) * T[k, j] ), decomposed for the targeted arm into within-cluster (k = j), positive cross-cluster (k != j, T[k,j] > 0), and negative transfer (k != j, T[k,j] < 0).',
@@ -24,7 +24,7 @@ export const SCENARIO_EQUATIONS = [
 export const SCENARIO_DESIGN_NOTES = [
   'Deterministic analytical calculation: no pseudo-random sampling is performed.',
   'Preset parameter values, saturation scale bounds, and sensitivity ranges are tool-chosen defaults for exploration, not empirically calibrated constants.',
-  'Single fixed-target mode compares one targeted run (budget B_T) against one uniform run (budget B_U). Eight-target sweep averages 8 independent fixed-target runs (aggregate targeted exposure = 8 * B_T) against the uniform reference at per-run budget B_U.',
+  'Single-target: per-run budget comparison (B_T vs. B_U). Eight-target sweep: eight independent runs, eight times the aggregate targeted exposure (8 * B_T vs. B_U) — never an equal-total-compute comparison.',
 ];
 
 export function buildPresetConfiguration(preset: ScenarioPresetId): ScenarioConfiguration {

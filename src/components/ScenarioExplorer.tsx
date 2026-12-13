@@ -225,30 +225,36 @@ export const ScenarioExplorer: React.FC = () => {
             </div>
 
             {config.allocationMode === 'single_target' ? (
-              <label className="block pt-1">
-                <span className="font-medium text-slate-700">
-                  Targeted Cluster (Receives 100% of B_T)
-                </span>
-                <select
-                  value={config.targetCluster}
-                  onChange={(e) =>
-                    updateScalar('targetCluster', e.target.value as ClusterId)
-                  }
-                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-900"
-                >
-                  {CLUSTERS.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.id} ({c.name})
-                    </option>
-                  ))}
-                </select>
-              </label>
+              <div className="space-y-2 pt-1">
+                <p className="rounded border border-slate-200 bg-slate-50 p-2 text-[11px] text-slate-600">
+                  Single-target: per-run budget comparison (B_T vs. B_U).
+                </p>
+                <label className="block">
+                  <span className="font-medium text-slate-700">
+                    Targeted Cluster (Receives 100% of B_T)
+                  </span>
+                  <select
+                    value={config.targetCluster}
+                    onChange={(e) =>
+                      updateScalar('targetCluster', e.target.value as ClusterId)
+                    }
+                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-900"
+                  >
+                    {CLUSTERS.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.id} ({c.name})
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
             ) : (
               <p className="rounded border border-slate-200 bg-slate-50 p-2 text-[11px] text-slate-600">
-                Evaluates 8 independent single-target runs (FC_01–FC_08, each with per-run budget{' '}
-                <span className="font-mono">{config.targetedPerRunBudget}</span>; total suite{' '}
-                <span className="font-mono">{config.targetedPerRunBudget * 8}</span>) and averages
-                nonlinear cluster gains across all 8 runs.
+                Eight-target sweep: eight independent runs, eight times the aggregate targeted
+                exposure (8 * B_T vs. B_U) — total suite{' '}
+                <span className="font-mono">{config.targetedPerRunBudget * 8}</span> vs. uniform{' '}
+                <span className="font-mono">{config.uniformPerRunBudget}</span>; nonlinear cluster
+                gains are evaluated per run and averaged across FC_01–FC_08.
               </p>
             )}
           </div>
@@ -403,6 +409,12 @@ export const ScenarioExplorer: React.FC = () => {
             {SCENARIO_DESIGN_NOTES.map((note, idx) => (
               <div key={idx}>• {note}</div>
             ))}
+          </div>
+
+          <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-700">
+            {config.allocationMode === 'single_target'
+              ? `Single-target: per-run budget comparison (B_T vs. B_U) (${config.targetedPerRunBudget} vs. ${config.uniformPerRunBudget}).`
+              : `Eight-target sweep: eight independent runs, eight times the aggregate targeted exposure (8 * B_T vs. B_U) (${config.targetedPerRunBudget * 8} vs. ${config.uniformPerRunBudget}); not an equal-total-compute comparison.`}
           </div>
 
           {output?.budgetMismatchNote && (
@@ -655,14 +667,20 @@ export const ScenarioExplorer: React.FC = () => {
               Reproducible Outcome Decomposition Table
             </h3>
             <p className="text-xs text-slate-500">
-              Per-run exposure (mean across 8 runs in sweep mode) and Targeted (FT) transfer decomposition: Within + Cross (+) + Neg (−) = FT Net.
+              {config.allocationMode === 'single_target'
+                ? 'Single-target: per-run budget comparison (B_T vs. B_U). Targeted (FT) transfer decomposition: Within + Cross (+) + Neg (-) = FT Net.'
+                : `Eight-target sweep: eight independent runs, eight times the aggregate targeted exposure (8 * B_T vs. B_U) (${config.targetedPerRunBudget * 8} vs. ${config.uniformPerRunBudget}). Per-Run Exp (FT/UC) shows the per-run cluster average across the 8 runs; decomposition shows Within + Cross (+) + Neg (-) = FT Net.`}
             </p>
             <div className="mt-4 overflow-x-auto">
               <table className="w-full text-left text-xs tabular-nums">
                 <thead>
                   <tr className="border-b border-slate-200 text-slate-500">
                     <th className="py-2 pr-3 font-medium">Cluster</th>
-                    <th className="py-2 pr-3 font-medium">Exp (FT/UC)</th>
+                    <th className="py-2 pr-3 font-medium">
+                      {config.allocationMode === 'eight_target_sweep'
+                        ? 'Per-Run Exp (FT/UC; 8*B_T suite)'
+                        : 'Exp (FT/UC)'}
+                    </th>
                     <th className="py-2 pr-3 font-medium text-blue-700">FT Within</th>
                     <th className="py-2 pr-3 font-medium text-blue-700">FT Cross (+)</th>
                     <th className="py-2 pr-3 font-medium text-blue-700">FT Neg (−)</th>

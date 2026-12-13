@@ -14,7 +14,8 @@ import {
   getCompatibleSubtypesForCluster,
   isSubtypeCompatibleWithCluster,
 } from '../src/protocol/compatibility';
-import { buildUpstreamSourceUrl } from '../src/protocol/provenance';
+import { PIPELINE_STEPS } from '../src/protocol/pipeline';
+import { buildUpstreamSourceUrl, PROTOCOL_SNAPSHOT } from '../src/protocol/provenance';
 import { SUBTYPES } from '../src/protocol/subtypes';
 import { createSeededRng } from '../src/simulation/random';
 import { TargetedSelectionTrace } from '../src/types/vgcl';
@@ -56,12 +57,51 @@ describe('Canonical Protocol Taxonomy, Precedence & Compatibility', () => {
     const fc03 = FAILURE_MAPPER_PRECEDENCE.find((c) => c.shortCode === 'FC_03');
     expect(fc05?.observableCondition.toLowerCase()).toContain('memory');
     expect(fc03?.observableCondition.toLowerCase()).toContain('timeout');
-    expect(buildUpstreamSourceUrl(fc05!.source)).toMatch(
-      /\/blob\/[0-9a-f]{40}\/failure_mapper\.py#L73$/,
+    expect(PROTOCOL_SNAPSHOT.upstreamCommit).toBe(
+      'f8e9bb1d5a2f0f1434f987de5dc9460d62099ece',
     );
-    expect(buildUpstreamSourceUrl(fc05!.compatibilitySource)).toMatch(
-      /\/blob\/[0-9a-f]{40}\/targeted_generation\.py#L134$/,
+    expect(buildUpstreamSourceUrl(fc05!.source)).toBe(
+      'https://github.com/tazwaryayyyy/VGCL_Pipeline/blob/f8e9bb1d5a2f0f1434f987de5dc9460d62099ece/failure_mapper.py#L73',
     );
+    expect(buildUpstreamSourceUrl(fc05!.compatibilitySource)).toBe(
+      'https://github.com/tazwaryayyyy/VGCL_Pipeline/blob/f8e9bb1d5a2f0f1434f987de5dc9460d62099ece/targeted_generation.py#L134',
+    );
+    expect(buildUpstreamSourceUrl(SUBTYPES[0].source)).toBe(
+      'https://github.com/tazwaryayyyy/VGCL_Pipeline/blob/f8e9bb1d5a2f0f1434f987de5dc9460d62099ece/targeted_generation.py#L67',
+    );
+    const stepAnchorUrls = PIPELINE_STEPS.flatMap((s) => [
+      buildUpstreamSourceUrl(s.source),
+      ...s.parameters.map((p) => buildUpstreamSourceUrl(p.source)),
+    ]);
+    for (const expectedAnchor of [
+      'targeted_generation.py#L545',
+      'targeted_generation.py#L249',
+      'syntax_repair.py#L154',
+      'quality_gates.py#L30',
+      'targeted_generation.py#L67',
+      'targeted_generation.py#L134',
+      'oracle_refactor.py#L319',
+      'cfg_dedup.py#L170',
+      'failure_mapper.py#L73',
+      'merge_probe_results.py#L340',
+      'quality_gates.py#L672',
+      'statistical_analysis.py#L324',
+      'statistical_analysis.py#L218',
+    ]) {
+      expect(
+        stepAnchorUrls.some(
+          (u) =>
+            u ===
+            `https://github.com/tazwaryayyyy/VGCL_Pipeline/blob/f8e9bb1d5a2f0f1434f987de5dc9460d62099ece/${expectedAnchor}`,
+        ),
+      ).toBe(true);
+    }
+
+    const passKStep = PIPELINE_STEPS.find((s) => s.id === 'remote_pass_k');
+    expect(passKStep?.title).toBe('Greedy Pass@1 & Mixed-Decoding Pass@10 Union');
+    expect(passKStep?.rules.join(' ')).toContain('1 greedy completion (T=0.0)');
+    expect(passKStep?.rules.join(' ')).toContain('9 sampled completions (T=0.8');
+    expect(passKStep?.rules.join(' ')).toContain('pass1 <= pass10');
   });
 
   it('matches all six upstream subtype labels', () => {

@@ -100,7 +100,7 @@ export function buildStatisticalAudit(
   } else if (primaryConfirmatory) {
     primaryExplorerStatus = 'Evaluated';
     primaryNote =
-      'Evaluated as Confirmatory for the active intervention cluster under pre-registered seeds [42, 1337, 2026], verified Measured 7-axis + condition-level budget parity, and an evaluable Welch test.';
+      'Evaluated as Confirmatory (protocol-compliant confirmatory analysis: eligible for registered inference; outcome and statistical significance are reported separately) for the active intervention cluster under pre-registered seeds [42, 1337, 2026], verified Measured 7-axis + condition-level budget parity, and an evaluable Welch test.';
   } else {
     primaryExplorerStatus = 'Partial (Descriptive)';
     primaryNote = `Evaluated as Exploratory only: ${[

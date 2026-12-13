@@ -15,7 +15,7 @@ export const EXECUTION_ZONES: ExecutionZoneSpec[] = [
   {
     id: 'remote_probing',
     title: 'Zone 2 · Remote Model Probing',
-    subtitle: 'Frozen base-model evaluation, Pass@1 / Pass@10 sampling, and FC_01–FC_08 classification',
+    subtitle: 'Frozen base-model evaluation, Pass@1 / mixed-decoding Pass@10 union, and FC_01–FC_08 classification',
     executionEnvironment: 'Remote GPU inference (Qwen2.5-1.5B-Instruct)',
     provenanceStatus: 'Implemented',
   },
@@ -393,16 +393,16 @@ export const PIPELINE_STEPS: PipelineStepSpec[] = [
     id: 'remote_pass_k',
     zone: 'remote_probing',
     orderInZone: 2,
-    title: 'Greedy Pass@1 & Sampled Pass@10',
+    title: 'Greedy Pass@1 & Mixed-Decoding Pass@10 Union',
     executionContext: 'Remote Inference',
     purpose:
-      'Measure both deterministic greedy accuracy (Pass@1) and stochastic sampling headroom (Pass@10) in sandboxed evaluation.',
+      'Measure deterministic greedy accuracy (Pass@1) and mixed-decoding 10-completion union headroom (Pass@10, enforcing pass1 <= pass10) in sandboxed evaluation.',
     rules: [
-      'Runs greedy decoding (temperature = 0) for Pass@1.',
-      'Runs 10 sampled completions for Pass@10 failure distribution analysis.',
+      'Runs 1 greedy completion (T=0.0) for Pass@1 via base_model_prober.py.',
+      'Runs 9 sampled completions (T=0.8, top_p=0.95) and takes the mixed-decoding 10-completion union (1 greedy at T=0.0 plus 9 sampled at T=0.8, enforcing pass1 <= pass10) as Pass@10.',
     ],
     acceptanceConditions: [
-      'Both Pass@1 and Pass@10 execution traces collected.',
+      'Both greedy Pass@1 and mixed-decoding 10-completion union (Pass@10) execution traces collected.',
     ],
     rejectionConditions: [
       'Incomplete sampling trace or sandbox harness crash.',
@@ -413,7 +413,7 @@ export const PIPELINE_STEPS: PipelineStepSpec[] = [
     parameters: [
       {
         name: 'Probing metrics',
-        value: 'Greedy Pass@1 + Sampled Pass@10',
+        value: 'Greedy Pass@1 (T=0.0) + mixed-decoding Pass@10 union (1 greedy T=0.0 + 9 sampled T=0.8, pass1 <= pass10)',
         provenanceStatus: 'Implemented',
         source: { repository: REPO, commit: COMMIT, file: 'docs/EXPERIMENT_FREEZE.md' },
       },

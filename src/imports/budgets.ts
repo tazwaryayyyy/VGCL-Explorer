@@ -165,7 +165,7 @@ export function createUnrecordedBudgetLedger(): StageBudgetMetric[] {
     {
       id: 'probe_inferences',
       stage: 'probing',
-      metricName: 'Probe inference count (Pass@1 + Pass@10)',
+      metricName: 'Probe inference count (1 greedy Pass@1 + 9 sampled, mixed Pass@10 union)',
       value: null,
       unit: 'completions',
       status: 'Not recorded',
@@ -320,7 +320,7 @@ export function createIllustrativeBudgetFixture(): StageBudgetMetric[] {
       ft: 957,
       uc: 979,
       status: 'Illustrative',
-      note: 'Illustrative Pass@1 + Pass@10 completions',
+      note: 'Illustrative mixed-decoding probe completions (1 greedy T=0.0 + 9 sampled T=0.8, pass1 <= pass10)',
     },
     ingest_primary_accepted: {
       ft: 56,

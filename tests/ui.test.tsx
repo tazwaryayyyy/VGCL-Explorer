@@ -29,15 +29,22 @@ describe('VGCL Explorer UI & Interactive Workflows', () => {
       screen.getByText('Three-Zone VGCL Pipeline & Domain Specification'),
     ).toBeTruthy();
 
-    // Open Boundaries modal, check focus and Escape handling
+    // Open Boundaries modal, check focus, tag/commit provenance, and Escape handling
     fireEvent.click(screen.getByRole('button', { name: 'Boundaries' }));
     const dialog = screen.getByRole('dialog');
     expect(dialog).toBeTruthy();
+    expect(within(dialog).getAllByText(/phase0-experiment-freeze-v9/).length).toBeGreaterThanOrEqual(1);
+    expect(within(dialog).getAllByText(/f8e9bb1d5a2f/).length).toBeGreaterThanOrEqual(1);
     expect(document.activeElement).toBe(
       within(dialog).getByRole('button', { name: 'Close boundaries dialog' }),
     );
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(screen.queryByRole('dialog')).toBeNull();
+
+    // Inspect mixed-decoding Pass@10 union step in ProtocolExplorer
+    fireEvent.click(screen.getByRole('button', { name: /Greedy Pass@1 & Mixed-Decoding Pass@10 Union/i }));
+    expect(screen.getByText(/1 greedy completion \(T=0\.0\)/i)).toBeTruthy();
+    expect(screen.getByText(/9 sampled completions \(T=0\.8, top_p=0\.95\)/i)).toBeTruthy();
 
     // Switch to Classifier Precedence in ProtocolExplorer
     fireEvent.click(screen.getByRole('button', { name: 'Classifier Precedence (1–8)' }));
@@ -70,8 +77,16 @@ describe('VGCL Explorer UI & Interactive Workflows', () => {
     // Scenarios tab
     fireEvent.click(screen.getByRole('button', { name: 'Scenarios' }));
     expect(screen.getByText('Explicit-Assumption Scenario Sandbox')).toBeTruthy();
+    expect(
+      screen.getAllByText(/Single-target: per-run budget comparison \(B_T vs\. B_U\)\./i).length,
+    ).toBeGreaterThanOrEqual(2);
     fireEvent.click(screen.getByRole('button', { name: 'Eight-Target Scenario Sweep' }));
     expect(screen.getByText(/8-run suite: 1280/i)).toBeTruthy();
+    expect(
+      screen.getAllByText(
+        /Eight-target sweep: eight independent runs, eight times the aggregate targeted exposure \(8 \* B_T vs\. B_U\)/i,
+      ).length,
+    ).toBeGreaterThanOrEqual(2);
 
     // Empirical tab
     fireEvent.click(screen.getByRole('button', { name: 'Empirical' }));
@@ -120,8 +135,18 @@ describe('VGCL Explorer UI & Interactive Workflows', () => {
     expect(screen.getByText('PRIMARY')).toBeTruthy();
     expect(screen.getAllByText('OFF_TARGET_CLUSTER')).toHaveLength(7);
     expect(screen.getByText(/Measured Budget Parity Not Verified:/i)).toBeTruthy();
+    expect(
+      screen.getByText(
+        /Protocol-compliant confirmatory analysis: eligible for registered inference\. Outcome and statistical significance are reported separately\./i,
+      ),
+    ).toBeTruthy();
     expect(screen.getAllByText('Exploratory (non-confirmatory)')).toHaveLength(8);
     expect(screen.getByText('Pre-Registered Endpoint Coverage (docs/EXPERIMENT_FREEZE.md)')).toBeTruthy();
+    expect(screen.getByText('Overall Pass@1')).toBeTruthy();
+    expect(screen.getByText('Pass@10')).toBeTruthy();
+    expect(screen.getByText('Transfer Matrix Density')).toBeTruthy();
+    expect(screen.getByText('Difficulty-Stratified Improvement')).toBeTruthy();
+    expect(screen.getByText('Cross-Cluster Transfer')).toBeTruthy();
     expect(screen.getByText('Cohen d')).toBeTruthy();
     expect(screen.getByText('Hedges g')).toBeTruthy();
 

@@ -12,9 +12,9 @@ const REPO_BASE = `https://github.com/${PROTOCOL_SNAPSHOT.upstreamRepository}/bl
 
 const REFERENCE_LINKS = [
   {
-    label: 'VGCL_Pipeline Snapshot (Pinned Main Commit)',
+    label: 'VGCL_Pipeline Snapshot (Tag phase0-experiment-freeze-v9)',
     href: `https://github.com/${PROTOCOL_SNAPSHOT.upstreamRepository}/tree/${PINNED_COMMIT}`,
-    detail: `Commit ${PINNED_COMMIT}`,
+    detail: `Tag phase0-experiment-freeze-v9 · Commit ${PINNED_COMMIT}`,
   },
   {
     label: 'Experiment Freeze Specification',
@@ -72,7 +72,7 @@ export const BoundariesModal: React.FC<BoundariesModalProps> = ({ isOpen, onClos
               Scientific Boundaries & Pinned Provenance
             </h2>
             <p className="mt-1 font-mono text-xs text-slate-500">
-              Upstream commit {PINNED_COMMIT.slice(0, 12)} · Snapshot {PROTOCOL_SNAPSHOT.schemaVersion}
+              Tag phase0-experiment-freeze-v9 · Commit {PINNED_COMMIT.slice(0, 12)} · Snapshot {PROTOCOL_SNAPSHOT.schemaVersion}
             </p>
           </div>
           <button

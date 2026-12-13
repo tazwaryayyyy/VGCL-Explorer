@@ -186,7 +186,7 @@ export function computeClusterStatistics(
           inferenceStatus = `Exploratory Welch df=${welch.df.toFixed(2)} (${complianceCaveats.join('; ')})`;
         } else {
           confirmatoryStatus = 'Confirmatory';
-          inferenceStatus = `Confirmatory Welch df=${welch.df.toFixed(2)} (pre-registered seeds [42, 1337, 2026]; measured budget parity verified)`;
+          inferenceStatus = `Confirmatory Welch df=${welch.df.toFixed(2)} (protocol-compliant confirmatory analysis: eligible for registered inference; outcome and statistical significance reported separately; seeds [42, 1337, 2026], measured budget parity verified)`;
         }
       }
     }
